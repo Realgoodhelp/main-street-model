@@ -26,7 +26,7 @@ const FURN=(()=>{ const lk=k=>['lk_shell','lk_floor','lk_kit','lk_furn'].map(p=>
     14:mk('s10',{...S,dx:P,h2:2.4,c1:'sage',c2:'coral'}),
     15:mk('s10',{...S,dx:P,mir:true,h2:2.45,lw:S18(.05),c1:'cream',c2:'navy'}),
     16:mk('s16',{...S,mir:true,h2:2.4,c1:'navy',c2:'sage'}) }; })();
-const READY=[1,2,6,7];   // units whose rooms are published
+const READY=[1,2,4,5,6,7];   // units whose rooms are published
 // where you stand and look when you step in, and the furniture you walk around: [x0,x1,y0,y1], metres, before dx
 const ENTER={unit1:[1.3,.8,3.0,4.3],s9:[1.3,.8,3.0,4.3],n2:[3.7,.75,1.9,5.2],n8:[3.7,.75,1.9,5.2],n3:[.62,.75,2.5,5.2],s10:[.62,.75,2.9,4.6],s13:[3.7,.75,1.7,4.6],s16:[3.7,.75,1.7,4.6]};
 const BLOCKS={ unit1:[[3.3,4.19,.3,2.06],[.95,2.21,3.1,3.88],[.24,3.09,5.01,5.81],[.24,3.09,6.6,7.26]],
@@ -61,12 +61,14 @@ function loadUnit(n){ return ROOMS[n]??=(()=>{ const e={}, u=unitByN[n], c=FURN[
       const m=new THREE.Mesh(w&&w.length?moveWindows(geo,w):geo,mat); if(w&&w.length) (e.own??=[]).push(m.geometry); m.position.x=c.dx+(p.dx||0); if(p.fb){ m.scale.z=-1; m.position.z=-9.48; } g.add(m); }
     if(e.gone) return null;
     const gl=new THREE.Mesh(SHOWER.geo,SHOWER.mat); gl.position.set(6.93+c.dx+(c.narrow?-.154:0),1.0,c.nofb?-4.285:-5.195); g.add(gl);
+    for(const y of [6.339,3.141]){ const b=new THREE.Mesh(JAMB.geo,JAMB.mat); b.position.set((c.narrow?7.676:7.83)-.0245+c.dx,1.06,-y); g.add(b); }   // the end of each robe opening
     root.add(g); g.updateMatrixWorld(true); e.group=g; for(const m of OLD[n]) m.visible=false; for(const m of GLASSOF[n].dark) m.visible=false; for(const m of GLASSOF[n].clear) m.visible=true;
     if(!solid[n]){ solid[n]=true; const xe=c.narrow?7.676:7.83, W=inUnit(u,c.mir), Q=(a,b)=>c.nofb?[a,b]:[9.48-b,9.48-a];
       for(const [a,b,y0,y1] of [...BLOCKS[c.k],[5.6+xe-7.83,xe,7.16,8.72],[5.6+xe-7.83,xe,.72,2.28],[4.26,5.88,...Q(3.77,4.37)],[5.29,6.6,...Q(5.24,5.71)]]){
         const m=new THREE.Mesh(new THREE.BoxGeometry(b-a,2.4,y1-y0)); m.visible=false; m.position.copy(W((a+b)/2+c.dx,(y0+y1)/2,1.2)); root.add(m); m.updateMatrixWorld(true); COLLIDE.push(m); } }
     return g; })().catch(x=>{ console.warn('furnished rooms not loaded',n,x); e.failed=true; });
   return e; })(); }
+const JAMB={geo:new THREE.BoxGeometry(.05,2.12,.08),mat:new THREE.MeshBasicMaterial({color:'#cfccc6',toneMapped:false,fog:false})};
 const SHOWER={geo:new THREE.BoxGeometry(.008,1.97,.99),mat:new THREE.MeshPhysicalMaterial({color:'#dfeeee',transparent:true,opacity:.16,roughness:.03,depthWrite:false})};
 function dropUnit(n){ const e=ROOMS[n]; if(!e) return; delete ROOMS[n]; e.gone=true;
   e.ready.then(()=>{ if(e.group){ root.remove(e.group); if(!ROOMS[n]||!ROOMS[n].group){ for(const m of OLD[n]) m.visible=true; for(const m of GLASSOF[n].dark) m.visible=true; for(const m of GLASSOF[n].clear) m.visible=false; } } for(const g of e.own||[]) g.dispose(); e.keys.forEach(letGo); }); }
@@ -79,6 +81,7 @@ function stepOut(n){ const u=unitByN[n], c=FURN[n]; if(c.nofb) return goTo('stre
   const W=inUnit(u,c.mir), x=ENTER[c.k][0]+c.dx; userMoved(); camera.position.copy(W(x,-6.5,1.75)); setLook(W(x,1,1.45)); window.__teleport=true; }
 insideBtn.addEventListener('click',()=>{ insideOf>0 ? stepOut(insideOf) : stepInto(+insideSel.value); });
 insideSel.addEventListener('change',()=>stepInto(+insideSel.value));
+{ const n=+new URLSearchParams(location.search).get('unit'); if(READY.includes(n)) setTimeout(()=>{ insideSel.value=n; stepInto(n); },300); }   // ?unit=7 opens the model inside unit 7
 const MIDDLE=M.units.map(u=>({n:u.n,x:(u.x0+u.x1)/2,y:u.front+u.side*5000,z:u.ffl}));
 function roomStep(){ const X=camera.position.x*1000, Y=-camera.position.z*1000, inside=floorAt(X,Y)!==null; for(const l of LABELS) l.visible=!inside;
   const f=camera.fov+((inside?62:42)-camera.fov)*.08; if(Math.abs(f-camera.fov)>.01){ camera.fov=f; camera.updateProjectionMatrix(); }   // wider view in rooms
