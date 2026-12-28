@@ -41,7 +41,10 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
 #legend i{width:14px;height:14px;border-radius:2px;border:1px solid var(--line);flex:none}
 #legend .m{color:var(--muted)}
 #north{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom,0px));right:max(16px,env(safe-area-inset-right,0px));width:54px;height:54px;color:var(--fg)}
-#inside{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:5;white-space:nowrap;background:#fff;color:#1b2026;font-weight:600;box-shadow:0 1px 6px rgba(0,0,0,.25)}
+#inside{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:5;white-space:nowrap;display:flex;box-shadow:0 1px 6px rgba(0,0,0,.25);border-radius:4px;background:#fff}
+#inside[hidden]{display:none}
+#inside button,#inside select{background:#fff;color:#1b2026;font:inherit;font-weight:600;border:0;min-height:34px;padding:0 10px;border-radius:4px;cursor:pointer}
+#inside select{border-left:1px solid #d9dcdf;border-radius:0 4px 4px 0;padding:0 6px}
 #restore{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:5}
 .card{cursor:pointer}
 .card button{cursor:pointer}
@@ -107,7 +110,7 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
 </svg>
 <div id="hint"><span class="hint-mouse">Drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
 <button id="restore">Show panels</button>
-<button id="inside">Step inside Unit 1</button>
+<span id="inside"><button id="insideBtn">Step inside</button><select id="insideSel" aria-label="Which unit to step inside"></select></span>
 
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -208,7 +211,7 @@ async function binMesh(key){ const u=EMBED[key]; if(!u) return null;
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(P,3)); g.setAttribute('color',new THREE.BufferAttribute(C,3)); g.setIndex(new THREE.BufferAttribute(idx,1)); g.computeVertexNormals(); return g; }
 const PARTS={}; for(const k of ['sgd3600_frame','sgd3600_glass','sgd3000_frame','sgd3000_glass','paling_frame',...Object.keys(EMBED).filter(k=>k.startsWith('parts/win_')).map(k=>k.slice(6,-7))]){ try{ PARTS[k]=await binMesh('parts/'+k+'.bin.gz'); }catch(e){ console.warn(k,e); } }
 const PARTMAT=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.1,side:THREE.DoubleSide});
-function instanced(geo,mat,mats){ if(!geo||!mats.length) return; const im=new THREE.InstancedMesh(geo,mat,mats.length); mats.forEach((m,i)=>im.setMatrixAt(i,m)); im.castShadow=true; im.receiveShadow=true; root.add(im); }
+function instanced(geo,mat,mats){ if(!geo||!mats.length) return null; const im=new THREE.InstancedMesh(geo,mat,mats.length); mats.forEach((m,i)=>im.setMatrixAt(i,m)); im.castShadow=true; im.receiveShadow=true; root.add(im); return im; }
 function applySet(mat,set,tile,ns){ if(!set||!set.albedo) return false; mat.map=set.albedo; mat.bumpMap=null; mat.color.set('#ffffff');
   if(set.normal){ mat.normalMap=set.normal; mat.normalScale.set(ns,ns); } if(set.ao){ mat.aoMap=set.ao; mat.aoMapIntensity=1; }
   mat.userData.tile=tile; mat.needsUpdate=true; return true; }
@@ -295,10 +298,15 @@ const labelGroup=new THREE.Group(); labelGroup.visible=false; root.add(labelGrou
 const levelGroup=new THREE.Group(); levelGroup.visible=false; root.add(levelGroup);
 
 // box in site mm (X0..X1, Y0..Y1) and RL (z0..z1)
-// real openings through unit 1's outside walls (furnished unit): [X0,X1,Y0,Y1,z0,z1]; every wall box is split around them
-const HOLES=[]; { const u=M.units[0], h=(a,b,c,d,e,f)=>HOLES.push([u.x0+a,u.x0+b,u.front+c,u.front+d,u.ffl+e,u.ffl+f]);
-  h(5295,6795,9600,9910,0.9,2.1); h(4100,4265,7900,9410,1.5,2.1); h(1005,3705,-45,240,1.8,2.25); h(4695,7395,-45,240,1.8,2.25); h(-65,240,2185,3985,0.75,2.25); h(-65,240,5995,6595,0.75,2.25); }
-const U1OLD=[];   // unit 1's plain walls, floors and ceiling: hidden once the furnished rooms are in (they still stop you walking through walls)
+// real openings through the outside walls of every unit: [X0,X1,Y0,Y1,z0,z1]; every wall box is split around them
+const unitOfOpening=o=>M.units.find(v=>v.blk===o.blk&&o.lx>=v.lx0-1400&&o.lx<=v.lx1+1&&(o.face!=='S'||Math.abs(o.lx-v.lx0)>50))||M.units.filter(v=>v.blk===o.blk).pop();   // past the east end wall: the last unit
+const HOLES=[]; for(const o of M.openings){ const u=unitOfOpening(o), B=M.blocks[o.blk], s=B.side, F=B.front, w=o.w/2, z0=u.ffl+o.sill/1000, z1=z0+o.h/1000;
+  const put=(x0,x1,a,b)=>HOLES.push([x0,x1,Math.min(F+s*a,F+s*b),Math.max(F+s*a,F+s*b),z0,z1]), X=B.x0+o.lx;
+  if(o.face==='F') put(X-w,X+w,-125,240); else if(o.face==='R') o.code.includes('SGD') ? put(X-w,X+w,7195,7560) : put(X-w,X+w,9600,9910);
+  else if(o.face==='W') put(B.x0-65,B.x0+240,o.ly-w,o.ly+w); else if(o.face==='E') put(u.x1-240,u.x1+65,o.ly-w,o.ly+w);
+  else { const bedRight=M.recess[o.blk].some(([a,b])=>Math.abs(o.lx-b)<60); bedRight ? put(X-70,X+95,o.ly-w,o.ly+w) : put(X-95,X+70,o.ly-w,o.ly+w); } }
+const OLD={}; M.units.forEach(u=>OLD[u.n]=[]);   // each unit's plain walls, floors and ceiling: hidden while its furnished rooms are in (they still stop you walking through walls)
+const oldOf=(blk,xs)=>{ const a=Math.min(...xs), b=Math.max(...xs), u=M.units.find(v=>v.blk===blk&&a>=v.lx0-1&&b<=v.lx1+1); return u?OLD[u.n]:[]; };
 function box(X0,X1,Y0,Y1,z0,z1,mat,opt={}){
   { const x0=Math.min(X0,X1),x1=Math.max(X0,X1),y0=Math.min(Y0,Y1),y1=Math.max(Y0,Y1);
     if(!opt.whole) for(const h of HOLES) if(x0<h[1]-1&&x1>h[0]+1&&y0<h[3]-1&&y1>h[2]+1&&z0<h[5]-.001&&z1>h[4]+.001){
@@ -308,12 +316,17 @@ function box(X0,X1,Y0,Y1,z0,z1,mat,opt={}){
       return m; } }
   const g=new THREE.BoxGeometry(Math.abs(X1-X0)/1000, Math.abs(z1-z0), Math.abs(Y1-Y0)/1000);
   const m=new THREE.Mesh(g,mat); m.position.copy(toW((X0+X1)/2,(Y0+Y1)/2,(z0+z1)/2));
-  m.castShadow=opt.shadow!==false; m.receiveShadow=true; (opt.parent||root).add(m); return m;
+  m.castShadow=opt.shadow!==false; m.receiveShadow=true; (opt.parent||root).add(m); if(opt.pieces) opt.pieces.push(m); return m;
 }
 // wall slab with a sloping top: polygon in (along, z) extruded across thickness. axis 'X' or 'Y'
 function slopedWall(axis, a0,a1, fixed0,fixed1, zAt, zb, mat){
+  if(axis==='X'){ const p=Math.min(a0,a1), q=Math.max(a0,a1); for(const h of HOLES) if(h[2]<Math.max(fixed0,fixed1)&&h[3]>Math.min(fixed0,fixed1)&&h[0]<q-1&&h[1]>p+1&&(h[0]<p-1||h[1]>q+1)&&zAt(q)>h[5]&&zb<h[4]){   // an opening that runs on into the next wall piece
+      const u=Math.max(p,h[0]), v=Math.min(q,h[1]); if(u-p>1) slopedWall(axis,p,u,fixed0,fixed1,zAt,zb,mat); if(q-v>1) slopedWall(axis,v,q,fixed0,fixed1,zAt,zb,mat);
+      slopedWall(axis,u,v,fixed0,fixed1,()=>h[4],zb,mat); return slopedWall(axis,u,v,fixed0,fixed1,zAt,h[5],mat); } }
   const sh=new THREE.Shape(); sh.moveTo(a0/1000, zb-DATUM); sh.lineTo(a1/1000, zb-DATUM); sh.lineTo(a1/1000, zAt(a1-2)-DATUM); sh.lineTo(a0/1000, zAt(a0+2)-DATUM); sh.closePath();
   if(axis==='Y') for(const h of HOLES) if(h[2]>=Math.min(a0,a1)&&h[3]<=Math.max(a0,a1)&&h[0]<Math.max(fixed0,fixed1)&&h[1]>Math.min(fixed0,fixed1)){ const a=h[2]/1000,b=h[3]/1000,c=h[4]-DATUM,d=h[5]-DATUM;
+    sh.holes.push(new THREE.Path([new THREE.Vector2(a,c),new THREE.Vector2(b,c),new THREE.Vector2(b,d),new THREE.Vector2(a,d)])); }
+  if(axis==='X') for(const h of HOLES) if(h[0]>=Math.min(a0,a1)-1&&h[1]<=Math.max(a0,a1)+1&&h[2]<Math.max(fixed0,fixed1)&&h[3]>Math.min(fixed0,fixed1)){ const a=h[0]/1000,b=h[1]/1000,c=h[4]-DATUM,d=h[5]-DATUM;
     sh.holes.push(new THREE.Path([new THREE.Vector2(a,c),new THREE.Vector2(b,c),new THREE.Vector2(b,d),new THREE.Vector2(a,d)])); }
   const th=Math.abs(fixed1-fixed0)/1000;
   const g=new THREE.ExtrudeGeometry(sh,{depth:th,bevelEnabled:false});
@@ -414,7 +427,7 @@ for(const u of M.units){
     box(xj-WT/2,xj+WT/2,y0,y1,fc-0.06,fc+0.01,CEILM,{shadow:false}); box(xj-WT/2,xj+WT/2,y0,y1,ffl-0.12,ffl,FLOORM,{shadow:false}); unitFloors.push([xj-WT/2-1,xj+WT/2+1,y0,y1,ffl]); }   // plasterboard ceiling, softly lit   // kept inside the walls (no coplanar faces)
   // roof slabs: one skillion per constant-depth segment, 600 rear overhang, 1200 front overhang except over the feature panel / unit 1-9 box
   const feat=M.features.find(f=>f.blk===blk); const fa=feat.X0-B.x0, fb=feat.X1-B.x0;
-  if(u.n===1) U1OLD.push(...root.children.slice(old0).filter(m=>m.material===CEILM));
+  OLD[u.n].push(...root.children.slice(old0).filter(m=>m.material===CEILM));
   const rsegs=[]; for(const [a,b,d] of segs){ const cuts=[a,b]; if(fa>a&&fa<b) cuts.push(fa); if(fb>a&&fb<b) cuts.push(fb); if((u.n===1||u.n===9)&&3730>a&&3730<b) cuts.push(3730); cuts.sort((p,q)=>p-q); for(let i=0;i<cuts.length-1;i++) rsegs.push([cuts[i],cuts[i+1],d]); }
   if(WG){ // wing skillion: ribs run down the slope to the end wall
     const dW=segs.find(([a,b])=>inWing(a,b))[2];
@@ -448,7 +461,7 @@ for(const u of M.units){
   const dc=DOORS[u.n];
   if(u.n===1||u.n===9) door('W', x0, F+s*616, s, ffl); else door('F', B.x0+dc, F, s, ffl);
   if(REAR_DOORS[u.n]){ const [lx,hs]=REAR_DOORS[u.n], X=B.x0+lx, Y=F+s*7500; door('R', X, Y, s, ffl, {hs, glass:true, out:true});
-    box(X-DOOR_HALF,X+DOOR_HALF,F+s*7257,F+s*7270,ffl+DOOR_HEAD,u.fc-0.06,PLASTERD); if(u.n===1) U1OLD.push(root.children[root.children.length-1]);                                           // lining over the head inside
+    box(X-DOOR_HALF,X+DOOR_HALF,F+s*7257,F+s*7270,ffl+DOOR_HEAD,u.fc-0.06,PLASTERD); OLD[u.n].push(root.children[root.children.length-1]);                                           // lining over the head inside
     const kn=new THREE.Mesh(new THREE.SphereGeometry(.028,24,16),DOORM.steel); kn.position.copy(toW(X-hs*360,Y+s*(-25),ffl+0.95)); DOORSET[DOORSET.length-1].pivot.attach(kn); }   // inside knob
   // labels
   const cx=(x0+x1)/2, cy=F+s*4500;
@@ -522,9 +535,9 @@ const FLOORMAT=(()=>{ const mk=(w,h,draw,tile,rough)=>{ const t=canvasTex(w,h,dr
     const m=new THREE.Mesh(g,mat); m.position.y=z0-DATUM; m.castShadow=shadow; m.receiveShadow=true; root.add(m); return m; };
   for(const blk in INTERIOR){ const I=INTERIOR[blk];
     for(const r of [...I.walls,...I.lining]){ const us=unitsOf(blk,r); if(!us.length) continue;
-      extrude(shapeOf(r,blk), Math.min(...us.map(u=>u.ffl))-0.01, Math.max(...us.map(u=>u.fc))-0.06, PLASTER, true); if(blk==='A'&&Math.max(...r[0].map(p=>p[0]))<7951) U1OLD.push(root.children[root.children.length-1]); }
+      extrude(shapeOf(r,blk), Math.min(...us.map(u=>u.ffl))-0.01, Math.max(...us.map(u=>u.fc))-0.06, PLASTER, true); oldOf(blk,r[0].map(p=>p[0])).push(root.children[root.children.length-1]); }
     for(const f of I.floors) for(const r of f.p){ const us=unitsOf(blk,r); if(!us.length) continue; const ffl=us.reduce((m,u)=>Math.max(m,u.ffl),-1e9);
-      { const m=extrude(shapeOf(r,blk), ffl, ffl+0.012, FLOORMAT[f.c], false); if(blk==='A'&&Math.max(...r[0].map(p=>p[0]))<7951) U1OLD.push(m); } } }
+      { const m=extrude(shapeOf(r,blk), ffl, ffl+0.012, FLOORMAT[f.c], false); oldOf(blk,r[0].map(p=>p[0])).push(m); } } }
 }
 // Main Street end treatments (units 1 and 9), per the elevation DWG: 900 stone plinth on the Main St face; raised box (FFL+4200)
 // over the W face and the first 3730 of the driveway face; porch roof slab at ceiling level (FC..FC+180) from 1370 W of the corner to 2930 E of it.
@@ -554,8 +567,9 @@ for(const f of M.features){
   const lowFfl=Math.min(...B.units.map(n=>unitByN[n].ffl));
   const mat = PANEL_MAT[f.blk]==='mosaic'? MAT.mosaic() : sized(MAT.teak(),f.X1-f.X0,f.h);
   if(PANEL_MAT[f.blk]==='mosaic'){ const nx=(f.X1-f.X0)/1190, ny=(f.h+350)/1190; for(const t of [mat.map,mat.normalMap,mat.aoMap]) if(t){ t.repeat.set(nx,ny); t.offset.set(-(nx%1)/2, 0); } }
-  const pm=box(f.X0,f.X1,f.Y-s*120,f.Y+s*WT,lowFfl-0.35,lowFfl+f.h/1000,mat);
-  pm.material=[MAT.surf,MAT.surf,MAT.surf,MAT.surf, s>0?mat:MAT.surf, s>0?MAT.surf:mat];  // +z face (south) for A/B, -z (north) for C/D
+  const pcs=[], pz0=lowFfl-0.35, pz1=lowFfl+f.h/1000; box(f.X0,f.X1,f.Y-s*120,f.Y+s*WT,pz0,pz1,mat,{pieces:pcs});
+  for(const pm of pcs){ const P=pm.geometry.attributes.position, U=pm.geometry.attributes.uv; for(let i=16;i<24;i++){ const x=(P.getX(i)+pm.position.x-f.X0/1000)/((f.X1-f.X0)/1000), v=(P.getY(i)+pm.position.y+DATUM-pz0)/(pz1-pz0); U.setXY(i,i<20?x:1-x,v); }
+  pm.material=[MAT.surf,MAT.surf,MAT.surf,MAT.surf, s>0?mat:MAT.surf, s>0?MAT.surf:mat]; }  // +z face (south) for A/B, -z (north) for C/D
   // window hood across the panel's two highlight windows (plan 'WINDOW HOOD' + Trim-Trim3D outline; 450 projection from the elevations)
   const pw=M.openings.filter(o=>o.blk===f.blk&&o.face==='F'&&o.X>f.X0&&o.X<f.X1&&o.code==='S4527');
   if(pw.length){ const hx0=Math.min(...pw.map(o=>o.X-o.w/2))-45, hx1=Math.max(...pw.map(o=>o.X+o.w/2))+45; const hu=unitByN[f.blk==='A'||f.blk==='C'?B.units[1]:B.units[1]];
@@ -571,9 +585,9 @@ for(const blk of Object.keys(M.blocks)){
     slopedWall('Y', F-s*1200, F, B.x0+a-40, B.x0+b+40, Y=>ROOF_U0[blk]+Math.abs(Y-F)/1000*T5, ffl-0.3, sized(MAT.stone(),1200,4000)); }
 }
 // windows and sliding doors
-const SGDI={}, WINI={}, WINC={};   // WINC: windows of the furnished unit, with see-through glass
+const SGDI={}, WINI={}, GLS={};   // GLS: glass and fly screens per unit, so they can turn see-through while you look in
 for(const o of M.openings){
-  const B=M.blocks[o.blk], s=B.side, u=M.units.find(v=>v.blk===o.blk&&o.lx>=v.lx0-1400&&o.lx<=v.lx1+1)||M.units.filter(v=>v.blk===o.blk).pop();   // past the east end wall: the last unit
+  const B=M.blocks[o.blk], s=B.side, u=unitOfOpening(o);   // past the east end wall: the last unit
   // o.sill is set from the head heights on the Amdt 14 elevation DWGs, above the unit's own FFL
   const ffl = u.ffl;
   const sill = o.sill;
@@ -585,11 +599,11 @@ for(const o of M.openings){
   else { out={dx:1,dy:0}; }
   const fr=60, gl=20;
   if(PARTS['win_'+o.code+'_frame']){   // Bradnams-style aluminium window modelled in Blender (sliding / double hung / fixed)
-    (u.n===1&&o.blk==='A' ? WINC : WINI)[o.code]??=[]; (u.n===1&&o.blk==='A' ? WINC : WINI)[o.code].push(new THREE.Matrix4().compose(toW(o.X+out.dx*55,o.Y+out.dy*55,z0),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(out.dx,-out.dy)),new THREE.Vector3(1,1,1)));
+    const mx=new THREE.Matrix4().compose(toW(o.X+out.dx*55,o.Y+out.dy*55,z0),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(out.dx,-out.dy)),new THREE.Vector3(1,1,1)); (WINI[o.code]??=[]).push(mx); ((GLS[u.n]??={})['win_'+o.code]??=[]).push(mx);
     continue; }
   if(o.code.includes('SGD') && PARTS['sgd3600_frame']){   // aluminium oxxo sliding door modelled in Blender (2 fixed + 2 sliding panels)
     const k=o.w>=3300?'sgd3600':'sgd3000'; const c=toW(o.X+out.dx*60,o.Y+out.dy*60,z0);
-    (SGDI[k]??=[]).push(new THREE.Matrix4().compose(c,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(out.dx,-out.dy)),new THREE.Vector3(1,1,1)));
+    const mx=new THREE.Matrix4().compose(c,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(out.dx,-out.dy)),new THREE.Vector3(1,1,1)); (SGDI[k]??=[]).push(mx); ((GLS[u.n]??={})[k]??=[]).push(mx);
     continue; }
   if(out.dx===0){ const Y=o.Y;
     box(o.X-o.w/2,o.X+o.w/2,Y+out.dy*fr,Y+out.dy*(fr-20),z0-0.05,z1+0.05,MAT.grey);
@@ -600,44 +614,109 @@ for(const o of M.openings){
   }
 }
 
-for(const k in SGDI){ instanced(PARTS[k+'_frame'],PARTMAT,SGDI[k]); instanced(PARTS[k+'_glass'],MAT.glass,SGDI[k]); }
-{ const scr=new THREE.MeshStandardMaterial({color:'#1e1f1d',transparent:true,opacity:.55,roughness:1});
-  for(const k in WINI){ instanced(PARTS['win_'+k+'_frame'],PARTMAT,WINI[k]); instanced(PARTS['win_'+k+'_glass'],MAT.glass,WINI[k]); const sg=PARTS['win_'+k+'_screen']; if(sg&&sg.index.count) instanced(sg,scr,WINI[k]); }
+for(const k in SGDI) instanced(PARTS[k+'_frame'],PARTMAT,SGDI[k]);
+for(const k in WINI) instanced(PARTS['win_'+k+'_frame'],PARTMAT,WINI[k]);
+const GLASSOF={}; { const scr=new THREE.MeshStandardMaterial({color:'#1e1f1d',transparent:true,opacity:.55,roughness:1});
   const clear=new THREE.MeshPhysicalMaterial({color:'#39444b',transparent:true,opacity:.07,roughness:.02,metalness:0,envMapIntensity:.8,side:THREE.DoubleSide,depthWrite:false});
   const scc=new THREE.MeshStandardMaterial({color:'#1e1f1d',transparent:true,opacity:.18,roughness:1,depthWrite:false});
-  for(const k in WINC){ instanced(PARTS['win_'+k+'_frame'],PARTMAT,WINC[k]); instanced(PARTS['win_'+k+'_glass'],clear,WINC[k]); const sg=PARTS['win_'+k+'_screen']; if(sg&&sg.index.count) instanced(sg,scc,WINC[k]); } }
-// ---------- furnished unit 1: modelled, furnished and lit in Blender (Cycles), with the light baked into the textures ----------
-// furniture follows the floor plans on greynew.capital/main-street. rooms/unit1_*.bin.gz + .webp, fetched when you come near the unit.
-const ROOM_PARTS=['lk_shell','lk_floor','lk_kit','lk_furn','bath','b2_shell','b2_furn','b1_shell','b1_furn'];
-async function roomPart(name){
-  const res=await fetch(`rooms/unit1_${name}.bin.gz`); if(!res.ok) throw new Error(res.status+' '+name);
+  for(const n in GLS){ const g=GLASSOF[n]={dark:[],clear:[]}; for(const k in GLS[n]){ const gl=PARTS[k+'_glass'], sg=PARTS[k+'_screen'];
+      g.dark.push(instanced(gl,MAT.glass,GLS[n][k])); g.clear.push(instanced(gl,clear,GLS[n][k]));
+      if(sg&&sg.index.count){ g.dark.push(instanced(sg,scr,GLS[n][k])); g.clear.push(instanced(sg,scc,GLS[n][k])); } }
+    for(const m of g.clear){ m.visible=false; m.castShadow=false; } } }
+// ---------- furnished units: modelled, furnished and lit in Blender (Cycles), with the light baked into the textures ----------
+// Furniture follows the floor plans on greynew.capital/main-street, rooms the Phoenix Amdt 14 CAD. Files in rooms/, made by tools/rooms/.
+// Units share rooms: x runs from the living room's outside wall to the bedrooms (mir: bedrooms on the left), dx shifts a room along x,
+// fb turns the bathroom front to back, w moves a window up or down ([x0,x1,sill,head,move] on the front wall).
+const FURN=(()=>{ const lk=k=>['lk_shell','lk_floor','lk_kit','lk_furn'].map(p=>({f:k+'_'+p}));
+  const U1B1='unit1_b1_furn', SB1='s10_b1_furn', B2='unit1_b2_shell';
+  const beds=(n,o)=>{ const d=o.dx||0, e=o.narrow?-.154:0; return [
+    {f:o.b1}, {f:o.b1f,t:o.c1==='navy'?o.b1f:o.b1f+'_'+o.c1,dx:e}, {f:o.b2,w:o.h2?[[4.695,7.395,o.b2h-.45,o.b2h,o.h2-o.b2h]]:null}, {f:'unit1_b2_furn',t:o.c2==='sage'?'unit1_b2_furn':'unit1_b2_furn_'+o.c2,dx:e}, {f:o.bath||'unit1_bath',fb:!o.bath&&!o.nofb} ]; };
+  const mk=(k,o)=>({mir:!!o.mir,dx:o.dx||0,narrow:!!o.narrow,k,nofb:!!o.nofb,parts:[...lk(k).map(p=>p.f.endsWith('shell')&&o.lw?{...p,w:o.lw}:p),...beds(k,o)]});
+  const N={b1:'n2_b1_shell',b1f:U1B1,b2:B2,b2h:2.25}, S={b1:'s10_b1_shell',b1f:SB1,b2:B2,b2h:2.25}, P=.032;
+  const S18=d=>[[1.71,3.51,.6,2.4,d]];
+  return {
+    1:mk('unit1',{b1:'unit1_b1_shell',b1f:U1B1,c1:'navy',b2:B2,b2h:2.25,h2:2.25,c2:'sage',nofb:true}),
+    2:mk('n2',{...N,dx:P,h2:2.1,c1:'sage',c2:'coral'}),
+    3:mk('n3',{...N,dx:P,mir:true,b1:'unit1_b1_shell',b2:'n3_b2_shell',b2h:2.4,h2:2.42,c1:'cream',c2:'navy'}),
+    4:mk('n2',{...N,dx:P,narrow:true,b1:'n4_b1_shell',b2:'n4_b2_shell',bath:'n4_bath',c1:'navy',c2:'sage'}),
+    5:mk('n2',{...N,dx:P,mir:true,narrow:true,b1:'n4_b1_shell',b2:'n4_b2_shell',bath:'n4_bath',c1:'coral',c2:'navy'}),
+    6:mk('n2',{...N,dx:P,h2:2.4,c1:'sage',c2:'coral'}),
+    7:mk('n2',{...N,dx:P,h2:2.4,c1:'cream',c2:'navy'}),
+    8:mk('n8',{...N,mir:true,h2:2.4,c1:'navy',c2:'sage'}),
+    9:mk('s9',{...S,h2:2.25,c1:'coral',c2:'navy',nofb:true}),
+    10:mk('s10',{...S,dx:P,h2:2.1,c1:'sage',c2:'coral'}),
+    11:mk('s10',{...S,dx:P,mir:true,h2:2.47,lw:S18(.07),c1:'cream',c2:'navy'}),
+    12:mk('s10',{...S,dx:P,narrow:true,b1:'s12_b1_shell',b2:'s12_b2_shell',bath:'n4_bath',c1:'navy',c2:'sage'}),
+    13:mk('s13',{...S,h2:2.4,c1:'coral',c2:'navy'}),
+    14:mk('s10',{...S,dx:P,h2:2.4,c1:'sage',c2:'coral'}),
+    15:mk('s10',{...S,dx:P,mir:true,h2:2.45,lw:S18(.05),c1:'cream',c2:'navy'}),
+    16:mk('s16',{...S,mir:true,h2:2.4,c1:'navy',c2:'sage'}) }; })();
+const READY=[1,2,6,7];   // units whose rooms are published
+// where you stand and look when you step in, and the furniture you walk around: [x0,x1,y0,y1], metres, before dx
+const ENTER={unit1:[1.3,.8,3.0,4.3],s9:[1.3,.8,3.0,4.3],n2:[3.7,.75,1.9,5.2],n8:[3.7,.75,1.9,5.2],n3:[.62,.75,2.5,5.2],s10:[.62,.75,2.9,4.6],s13:[3.7,.75,1.7,4.6],s16:[3.7,.75,1.7,4.6]};
+const BLOCKS={ unit1:[[3.3,4.19,.3,2.06],[.95,2.21,3.1,3.88],[.24,3.09,5.01,5.81],[.24,3.09,6.6,7.26]],
+  n2:[[.09,.98,4.93,6.69],[.95,2.21,3.48,4.25],[.09,2.94,1.69,2.49],[.09,2.94,.24,.9]], n3:[[.09,.98,4.93,6.69],[1.4,2.66,3.48,4.25],[1.34,4.19,1.69,2.49],[1.34,4.19,.24,.9]], n8:[[.24,1.13,4.93,6.69],[.95,2.21,3.48,4.25],[.24,3.09,1.69,2.49],[.24,3.09,.24,.9]],
+  s10:[[3.3,4.19,.3,2.06],[.86,2.12,3.1,3.88],[.09,.71,4.87,7.26],[.09,2.94,6.6,7.26],[1.55,2.95,4.95,5.67]], s9:[[3.3,4.19,.3,2.06],[.95,2.21,3.1,3.88],[.24,.86,4.87,7.26],[.24,3.09,6.6,7.26],[1.7,3.1,4.95,5.67]],
+  s13:[[.24,1.13,.3,2.06],[.95,2.21,3.1,3.88],[.24,.86,4.87,7.26],[.24,3.09,6.6,7.26],[1.7,3.1,4.95,5.67]] }; BLOCKS.s16=BLOCKS.s13;
+const PHONE=matchMedia('(pointer:coarse)').matches, FILES=new Map();   // files in use, shared between units, with a count of the units using each
+const hold=(k,make,drop)=>{ let e=FILES.get(k); if(!e) FILES.set(k,e={n:0,p:make(),drop}); e.n++; return e.p; };
+const letGo=k=>{ const e=FILES.get(k); if(e&&!--e.n){ FILES.delete(k); e.p.then(e.drop,()=>{}); } };
+async function roomGeo(f){
+  const res=await fetch(`rooms/${f}.bin.gz`); if(!res.ok) throw new Error(res.status+' '+f);
   const buf=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), [nv,ni]=new Uint32Array(buf,0,2);
   const P=new Int16Array(buf,8,nv*3), off=8+nv*6+((4-(nv*6)%4)%4), T=new Uint16Array(buf,off,nv*2), I=new Uint32Array(buf,off+nv*4,ni);
   const pos=new Float32Array(nv*3); for(let i=0;i<nv;i++){ pos[i*3]=P[i*3]/3000; pos[i*3+1]=P[i*3+2]/3000; pos[i*3+2]=-P[i*3+1]/3000; }
-  const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3)); geo.setAttribute('uv',new THREE.BufferAttribute(T,2,true)); geo.setIndex(new THREE.BufferAttribute(I,1));
-  let tex=await new THREE.TextureLoader().loadAsync(`rooms/unit1_${name}.webp`);
-  if(matchMedia('(pointer:coarse)').matches){ const c=document.createElement('canvas'); c.width=c.height=1024; c.getContext('2d').drawImage(tex.image,0,0,1024,1024); tex.dispose(); tex=new THREE.CanvasTexture(c); }   // phones: a quarter of the memory
+  const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3)); geo.setAttribute('uv',new THREE.BufferAttribute(T,2,true)); geo.setIndex(new THREE.BufferAttribute(I,1)); return geo; }
+async function roomTex(t){
+  let tex=await new THREE.TextureLoader().loadAsync(`rooms/${t}.webp`);
+  if(PHONE){ const c=document.createElement('canvas'); c.width=c.height=1024; c.getContext('2d').drawImage(tex.image,0,0,1024,1024); tex.dispose(); tex=new THREE.CanvasTexture(c); }   // phones: a quarter of the memory
   tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=8;
-  return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,toneMapped:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})); }
-// "Step inside Unit 1": puts you just inside the front door once the rooms are in; from anywhere inside it takes you back out
-const insideBtn=document.getElementById('inside'); let wasInside=false;
-insideBtn.addEventListener('click',async()=>{ if(wasInside){ goTo('street'); return; }
-  insideBtn.disabled=true; insideBtn.textContent='Opening the door…'; await loadRooms(); insideBtn.disabled=false; insideBtn.textContent='Step inside Unit 1';
-  const u=unitByN[1]; userMoved(); camera.fov=62; camera.updateProjectionMatrix(); camera.position.copy(toW(u.x0+1300,u.front+800,u.ffl+1.6)); setLook(toW(u.x0+3000,u.front+4300,u.ffl+1.05)); window.__teleport=true; });
-let ROOMS=null;
-function loadRooms(){ return ROOMS??=(async()=>{ const u=unitByN[1], g=new THREE.Group(); g.position.copy(toW(u.x0,u.front,u.ffl+0.003));
-    for(const m of await Promise.all(ROOM_PARTS.map(roomPart))) g.add(m);
-    const gl=new THREE.Mesh(new THREE.BoxGeometry(0.008,1.97,0.99),new THREE.MeshPhysicalMaterial({color:'#dfeeee',transparent:true,opacity:.16,roughness:.03,depthWrite:false})); gl.position.set(6.93,1.0,-4.285); g.add(gl);   // shower screen
-    root.add(g); for(const m of U1OLD) m.visible=false;
-    // furniture you walk around, not through: [x0,x1,y0,y1] in metres from the unit's corner
-    for(const [a,b,c,d] of [[5.6,7.83,7.16,8.72],[5.6,7.83,0.72,2.28],[3.3,4.19,0.3,2.06],[0.95,2.21,3.1,3.88],[0.24,3.09,5.01,5.81],[0.24,3.09,6.6,7.26],[4.26,5.88,3.77,4.37],[5.29,6.6,5.24,5.71]]){
-      const m=new THREE.Mesh(new THREE.BoxGeometry(b-a,2.4,d-c)); m.visible=false; m.position.set((a+b)/2,1.2,-(c+d)/2); g.add(m); m.updateMatrixWorld(true); COLLIDE.push(m); }
-    g.updateMatrixWorld(true); return g; })().catch(e=>{ console.warn('furnished rooms not loaded',e); }); }
+  return new THREE.MeshBasicMaterial({map:tex,toneMapped:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}); }
+function moveWindows(geo,w){ const g=new THREE.BufferGeometry(), P=geo.attributes.position.clone(); g.setIndex(geo.index); g.setAttribute('uv',geo.attributes.uv); g.setAttribute('position',P);
+  for(let i=0;i<P.count;i++){ const x=P.getX(i), z=P.getY(i), y=-P.getZ(i); if(y<.275) for(const [a,b,c,d,m] of w) if(x>a-.075&&x<b+.075&&z>c-.08&&z<d+.06) P.setY(i,z+m); }
+  return g; }
+const ROOMS={}, solid={};   // unit -> {ready:promise, group}
+const inUnit=(u,mir)=>(x,y,z)=>toW(mir?u.x1-x*1000:u.x0+x*1000,u.front+u.side*y*1000,u.ffl+z);
+function loadUnit(n){ return ROOMS[n]??=(()=>{ const e={}, u=unitByN[n], c=FURN[n]; e.keys=[]; e.seen=performance.now();
+  const get=(k,make,drop)=>{ e.keys.push(k); return hold(k,make,drop); };
+  e.ready=(async()=>{ const g=new THREE.Group(); g.position.copy(toW(c.mir?u.x1:u.x0,u.front,u.ffl+.003)); g.scale.set(c.mir?-1:1,1,u.side);
+    const got=await Promise.all(c.parts.map(p=>Promise.all([get('g:'+p.f,()=>roomGeo(p.f),x=>x.dispose()),get('t:'+(p.t||p.f),()=>roomTex(p.t||p.f),m=>{ m.map.dispose(); m.dispose(); })])));
+    for(let i=0;i<got.length;i++){ const p=c.parts[i], [geo,mat]=got[i], w=p.w&&p.w.filter(q=>Math.abs(q[4])>.001);
+      if(!mat.userData.up){ mat.userData.up=true; renderer.initTexture(mat.map); await new Promise(r=>setTimeout(r,16)); }   // one texture a frame, so walking stays smooth
+      const m=new THREE.Mesh(w&&w.length?moveWindows(geo,w):geo,mat); if(w&&w.length) (e.own??=[]).push(m.geometry); m.position.x=c.dx+(p.dx||0); if(p.fb){ m.scale.z=-1; m.position.z=-9.48; } g.add(m); }
+    if(e.gone) return null;
+    const gl=new THREE.Mesh(SHOWER.geo,SHOWER.mat); gl.position.set(6.93+c.dx+(c.narrow?-.154:0),1.0,c.nofb?-4.285:-5.195); g.add(gl);
+    root.add(g); g.updateMatrixWorld(true); e.group=g; for(const m of OLD[n]) m.visible=false; for(const m of GLASSOF[n].dark) m.visible=false; for(const m of GLASSOF[n].clear) m.visible=true;
+    if(!solid[n]){ solid[n]=true; const xe=c.narrow?7.676:7.83, W=inUnit(u,c.mir), Q=(a,b)=>c.nofb?[a,b]:[9.48-b,9.48-a];
+      for(const [a,b,y0,y1] of [...BLOCKS[c.k],[5.6+xe-7.83,xe,7.16,8.72],[5.6+xe-7.83,xe,.72,2.28],[4.26,5.88,...Q(3.77,4.37)],[5.29,6.6,...Q(5.24,5.71)]]){
+        const m=new THREE.Mesh(new THREE.BoxGeometry(b-a,2.4,y1-y0)); m.visible=false; m.position.copy(W((a+b)/2+c.dx,(y0+y1)/2,1.2)); root.add(m); m.updateMatrixWorld(true); COLLIDE.push(m); } }
+    return g; })().catch(x=>{ console.warn('furnished rooms not loaded',n,x); e.failed=true; });
+  return e; })(); }
+const SHOWER={geo:new THREE.BoxGeometry(.008,1.97,.99),mat:new THREE.MeshPhysicalMaterial({color:'#dfeeee',transparent:true,opacity:.16,roughness:.03,depthWrite:false})};
+function dropUnit(n){ const e=ROOMS[n]; if(!e) return; delete ROOMS[n]; e.gone=true;
+  e.ready.then(()=>{ if(e.group){ root.remove(e.group); if(!ROOMS[n]||!ROOMS[n].group){ for(const m of OLD[n]) m.visible=true; for(const m of GLASSOF[n].dark) m.visible=true; for(const m of GLASSOF[n].clear) m.visible=false; } } for(const g of e.own||[]) g.dispose(); e.keys.forEach(letGo); }); }
+// "Step inside": puts you just inside the chosen unit's front door once its rooms are in; from anywhere inside it takes you back out
+const insideBox=document.getElementById('inside'), insideBtn=document.getElementById('insideBtn'), insideSel=document.getElementById('insideSel'); let insideOf=0, entering=0;
+for(const n of READY) insideSel.add(new Option('Unit '+n,n));
+async function stepInto(n){ entering=n; insideBtn.disabled=insideSel.disabled=true; insideBtn.textContent='Opening the door…'; await loadUnit(n).ready; insideBtn.disabled=insideSel.disabled=false; entering=0;
+  const u=unitByN[n], c=FURN[n], W=inUnit(u,c.mir), [x,y,a,b]=ENTER[c.k]; userMoved(); camera.fov=62; camera.updateProjectionMatrix(); camera.position.copy(W(x+c.dx,y,1.6)); setLook(W(a+c.dx,b,1.05)); window.__teleport=true; insideOf=-1; }
+function stepOut(n){ const u=unitByN[n], c=FURN[n]; if(c.nofb) return goTo('street');   // units 1 and 9 open towards Main Street; the rest onto the driveway
+  const W=inUnit(u,c.mir), x=ENTER[c.k][0]+c.dx; userMoved(); camera.position.copy(W(x,-6.5,1.75)); setLook(W(x,1,1.45)); window.__teleport=true; }
+insideBtn.addEventListener('click',()=>{ insideOf>0 ? stepOut(insideOf) : stepInto(+insideSel.value); });
+insideSel.addEventListener('change',()=>stepInto(+insideSel.value));
+const MIDDLE=M.units.map(u=>({n:u.n,x:(u.x0+u.x1)/2,y:u.front+u.side*5000,z:u.ffl}));
 function roomStep(){ const X=camera.position.x*1000, Y=-camera.position.z*1000, inside=floorAt(X,Y)!==null; for(const l of LABELS) l.visible=!inside;
   const f=camera.fov+((inside?62:42)-camera.fov)*.08; if(Math.abs(f-camera.fov)>.01){ camera.fov=f; camera.updateProjectionMatrix(); }   // wider view in rooms
-  if(inside!==wasInside){ wasInside=inside; insideBtn.textContent=inside?'Back outside':'Step inside Unit 1'; }
-  insideBtn.hidden=restore.hidden;
-  if(!ROOMS && Math.hypot(X+27000,Y-14000)<26000) loadRooms(); }
+  const near=MIDDLE.map(m=>({n:m.n,d:Math.hypot(X-m.x,Y-m.y,(camera.position.y+DATUM-m.z-1.6)*1500)})).sort((a,b)=>a.d-b.d);
+  const now=inside?near.find(q=>{ const u=unitByN[q.n]; return X>=u.x0&&X<=u.x1&&(Y-u.front)*u.side>0; })?.n||near[0].n:0;
+  if(now!==insideOf&&!entering){ insideOf=now; insideBtn.textContent=now?'Back outside':'Step inside'; if(now&&READY.includes(now)) insideSel.value=now; }
+  insideBox.hidden=restore.hidden;
+  // keep the rooms of the nearest units only: 3 on a computer, 2 on a phone
+  const max=PHONE?2:3, want=near.filter(q=>READY.includes(q.n)&&q.d<(ROOMS[q.n]?21000:15000)).slice(0,max).map(q=>q.n);
+  if(anim) return; if(entering&&!want.includes(entering)) want.splice(max-1,9,entering);
+  if(now&&READY.includes(now)&&!want.includes(now)) want.splice(max-1,9,now);
+  for(const n of Object.keys(ROOMS)) if(!want.includes(+n)) dropUnit(+n);
+  for(const n of want) if(!ROOMS[n]) loadUnit(n); }
 // ---------- site ----------
 const [BX0,BX1,BY0,BY1]=M.boundary;
 // driveway centreline profile from C200 P05 (X mm -> RL)
