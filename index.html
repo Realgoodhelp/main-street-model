@@ -41,6 +41,7 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
 #legend i{width:14px;height:14px;border-radius:2px;border:1px solid var(--line);flex:none}
 #legend .m{color:var(--muted)}
 #north{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom,0px));right:max(16px,env(safe-area-inset-right,0px));width:54px;height:54px;color:var(--fg)}
+#inside{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:5;white-space:nowrap;background:#fff;color:#1b2026;font-weight:600;box-shadow:0 1px 6px rgba(0,0,0,.25)}
 #restore{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:5}
 .card{cursor:pointer}
 .card button{cursor:pointer}
@@ -106,6 +107,7 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
 </svg>
 <div id="hint"><span class="hint-mouse">Drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
 <button id="restore">Show panels</button>
+<button id="inside">Step inside Unit 1</button>
 
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -617,6 +619,11 @@ async function roomPart(name){
   if(matchMedia('(pointer:coarse)').matches){ const c=document.createElement('canvas'); c.width=c.height=1024; c.getContext('2d').drawImage(tex.image,0,0,1024,1024); tex.dispose(); tex=new THREE.CanvasTexture(c); }   // phones: a quarter of the memory
   tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=8;
   return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,toneMapped:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})); }
+// "Step inside Unit 1": puts you just inside the front door once the rooms are in; from anywhere inside it takes you back out
+const insideBtn=document.getElementById('inside'); let wasInside=false;
+insideBtn.addEventListener('click',async()=>{ if(wasInside){ goTo('street'); return; }
+  insideBtn.disabled=true; insideBtn.textContent='Opening the door…'; await loadRooms(); insideBtn.disabled=false; insideBtn.textContent='Step inside Unit 1';
+  const u=unitByN[1]; userMoved(); camera.fov=62; camera.updateProjectionMatrix(); camera.position.copy(toW(u.x0+1300,u.front+800,u.ffl+1.6)); setLook(toW(u.x0+3000,u.front+4300,u.ffl+1.05)); window.__teleport=true; });
 let ROOMS=null;
 function loadRooms(){ return ROOMS??=(async()=>{ const u=unitByN[1], g=new THREE.Group(); g.position.copy(toW(u.x0,u.front,u.ffl+0.003));
     for(const m of await Promise.all(ROOM_PARTS.map(roomPart))) g.add(m);
@@ -627,6 +634,9 @@ function loadRooms(){ return ROOMS??=(async()=>{ const u=unitByN[1], g=new THREE
       const m=new THREE.Mesh(new THREE.BoxGeometry(b-a,2.4,d-c)); m.visible=false; m.position.set((a+b)/2,1.2,-(c+d)/2); g.add(m); m.updateMatrixWorld(true); COLLIDE.push(m); }
     g.updateMatrixWorld(true); return g; })().catch(e=>{ console.warn('furnished rooms not loaded',e); }); }
 function roomStep(){ const X=camera.position.x*1000, Y=-camera.position.z*1000, inside=floorAt(X,Y)!==null; for(const l of LABELS) l.visible=!inside;
+  const f=camera.fov+((inside?62:42)-camera.fov)*.08; if(Math.abs(f-camera.fov)>.01){ camera.fov=f; camera.updateProjectionMatrix(); }   // wider view in rooms
+  if(inside!==wasInside){ wasInside=inside; insideBtn.textContent=inside?'Back outside':'Step inside Unit 1'; }
+  insideBtn.hidden=restore.hidden;
   if(!ROOMS && Math.hypot(X+27000,Y-14000)<26000) loadRooms(); }
 // ---------- site ----------
 const [BX0,BX1,BY0,BY1]=M.boundary;
