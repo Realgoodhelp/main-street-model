@@ -73,14 +73,14 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
   <p class="lbl">Camera</p>
   <div class="row" style="flex-direction:column">
     <button data-cam="street">Main Street frontage</button>
-    <button data-cam="drive">Driveway, looking east</button>
+    <button data-cam="drive">Driveway, from Main Street</button>
     <button data-cam="feature">Block A feature panel</button>
     <button data-cam="athol">Toowoomba Athol Rd end</button>
     <button data-cam="blockA">Block A · units 1–4</button>
     <button data-cam="blockB">Block B · units 5–8</button>
     <button data-cam="blockC">Block C · units 9–12</button>
     <button data-cam="blockD">Block D · units 13–16</button>
-    <button data-cam="aerial">Aerial, from the south-west</button>
+    <button data-cam="aerial">Aerial, from the north-west</button>
     <button data-cam="plan">Plan view</button>
   </div>
 </div>
@@ -96,10 +96,13 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
   </ul>
 </div>
 
-<svg id="north" viewBox="0 0 54 54" aria-label="North arrow">
-  <circle cx="27" cy="27" r="25" fill="none" stroke="currentColor" stroke-opacity=".35"/>
-  <path d="M27 6 L33 30 L27 26 L21 30 Z" fill="currentColor"/>
-  <text x="27" y="46" text-anchor="middle" font-size="11" font-family="Archivo,Arial,sans-serif" font-weight="700" fill="currentColor">N</text>
+<svg id="north" viewBox="0 0 54 54" role="img" aria-label="Compass: points to true north">
+  <circle cx="27" cy="27" r="25" fill="#fff" fill-opacity=".6" stroke="currentColor" stroke-opacity=".35"/>
+  <g id="needle">
+    <path d="M27 15 L32 28 L27 25.5 L22 28 Z" fill="#c0392b"/>
+    <path d="M27 43 L32 28 L27 25.5 L22 28 Z" fill="currentColor" fill-opacity=".35"/>
+    <text id="northN" x="27" y="9" text-anchor="middle" dominant-baseline="central" font-size="10" font-family="Archivo,Arial,sans-serif" font-weight="700" fill="currentColor">N</text>
+  </g>
 </svg>
 <div id="hint"><span class="hint-mouse">Drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
 <button id="restore">Show panels</button>
@@ -279,8 +282,8 @@ const sun=new THREE.DirectionalLight('#fff4e0',1.9); sun.castShadow=true;
 sun.shadow.mapSize.set(4096,4096); sun.shadow.camera.near=10; sun.shadow.camera.far=400;
 Object.assign(sun.shadow.camera,{left:-90,right:90,top:70,bottom:-70}); sun.shadow.bias=-0.0006; sun.shadow.normalBias=.03;
 scene.add(sun); scene.add(sun.target);
-function setSun(afternoon){ // Toowoomba: sun is to the north. Morning from NE, afternoon from NW.
-  const p = afternoon ? toW(-60000, 90000, 542+70) : toW(60000, 90000, 542+80);
+function setSun(afternoon){ // morning sun from due east, afternoon from the north-west (bearing 300), using the true-north bearing below
+  const p = afternoon ? toW(4000-87500, -66800, 542+70) : toW(60000, 90000, 542+80);
   sun.position.copy(p); sun.target.position.copy(toW(4000,0,542)); }
 setSun(false);
 
@@ -1264,7 +1267,15 @@ function walkStep(){
   const h=walkRay.intersectObjects(COLLIDE,false)[0];
   if(h){ camera.position.copy(lastSafe).addScaledVector(mv.normalize(), Math.max(0,h.distance-0.3)); }
   lastSafe.copy(camera.position); }
+// ---------- compass ----------
+// Site +X (Main St -> Toowoomba Athol Rd) runs at 157.35 deg true: side boundary 157.36 from the Qld cadastre (Lot 10 RP94427),
+// survey 1062 bearing 156d47'20" plus ~0.55 deg grid convergence. Site +Y (north-east side boundary) is 90 deg less.
+const SITE_X_BEARING=157.35, needle=document.getElementById('needle'), northN=document.getElementById('northN'); let shownHeading=null;
+function heading(){ const d=lookDir(); return ((SITE_X_BEARING-Math.atan2(-d.z,d.x)*180/Math.PI)%360+360)%360; }   // true bearing the view faces
+function compassStep(){ const h=heading(); if(shownHeading!==null && Math.abs(h-shownHeading)<0.05) return; shownHeading=h;
+  needle.setAttribute('transform',`rotate(${(-h).toFixed(2)} 27 27)`); northN.setAttribute('transform',`rotate(${h.toFixed(2)} 27 9)`); }
 renderer.setAnimationLoop(()=>{
+  compassStep();
   if(anim){ anim.t=Math.min(1,anim.t+0.022); const e=anim.t<.5?2*anim.t*anim.t:1-Math.pow(-2*anim.t+2,2)/2;
     camera.position.lerpVectors(anim.p0,anim.p1,e); setLook(new THREE.Vector3().lerpVectors(anim.t0,anim.t1,e)); if(anim.t>=1) anim=null; }
   walkStep();
