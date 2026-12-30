@@ -108,7 +108,7 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
     <text id="northN" x="27" y="9" text-anchor="middle" dominant-baseline="central" font-size="10" font-family="Archivo,Arial,sans-serif" font-weight="700" fill="currentColor">N</text>
   </g>
 </svg>
-<div id="hint"><span class="hint-mouse">Double-click a spot to go there · drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Double-tap a spot to go there · swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
+<div id="hint"><span class="hint-mouse">Double-click a spot to go there · drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a door to open it</span><span class="hint-touch">Double-tap a spot to go there · swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
 <button id="restore">Show panels</button>
 <span id="inside"><button id="insideBtn">Step inside</button><select id="insideSel" aria-label="Which unit to step inside"></select></span>
 
@@ -535,7 +535,12 @@ const FLOORMAT=(()=>{ const mk=(w,h,draw,tile,rough)=>{ const t=canvasTex(w,h,dr
     const m=new THREE.Mesh(g,mat); m.position.y=z0-DATUM; m.castShadow=shadow; m.receiveShadow=true; root.add(m); return m; };
   for(const blk in INTERIOR){ const I=INTERIOR[blk];
     for(const r of [...I.walls,...I.lining]){ const us=unitsOf(blk,r); if(!us.length) continue;
-      extrude(shapeOf(r,blk), Math.min(...us.map(u=>u.ffl))-0.01, Math.max(...us.map(u=>u.fc))-0.06, PLASTER, true); oldOf(blk,r[0].map(p=>p[0])).push(root.children[root.children.length-1]); }
+      const zb=Math.min(...us.map(u=>u.ffl))-0.01, zt=Math.max(...us.map(u=>u.fc))-0.06, xs=r[0].map(p=>p[0]), put=(q,a)=>{ extrude(shapeOf(q,blk),a,zt,PLASTER,true); oldOf(blk,xs).push(root.children[root.children.length-1]); };
+      const o=M.openings.find(o=>o.blk===blk&&o.code.includes('SGD')&&r[0].some(p=>p[1]>7250&&p[1]<7275)&&Math.min(...xs)<o.lx-o.w/2&&Math.max(...xs)>o.lx+o.w/2);
+      if(!o){ put(r,zb); continue; }   // walls and linings without a sliding door
+      const cut=(g,k,v,d)=>{ const q=[]; g.forEach((p,i)=>{ const n=g[(i+1)%g.length], a=(p[k]-v)*d, b=(n[k]-v)*d; if(a>=0) q.push(p); if(a*b<0){ const t=a/(a-b); q.push([p[0]+(n[0]-p[0])*t,p[1]+(n[1]-p[1])*t]); } }); return q; };
+      const lo=o.lx-o.w/2, hi=o.lx+o.w/2, mid=cut(cut(r[0],0,lo,1),0,hi,-1);
+      for(const [g,a] of [[cut(r[0],0,lo,-1),zb],[cut(r[0],0,hi,1),zb],[cut(mid,1,7000,-1),zb],[cut(mid,1,7000,1),us[0].ffl+o.h/1000]]) if(g.length>2) put([g],a); }
     for(const f of I.floors) for(const r of f.p){ const us=unitsOf(blk,r); if(!us.length) continue; const ffl=us.reduce((m,u)=>Math.max(m,u.ffl),-1e9);
       { const m=extrude(shapeOf(r,blk), ffl, ffl+0.012, FLOORMAT[f.c], false); oldOf(blk,r[0].map(p=>p[0])).push(m); } } }
 }
@@ -614,13 +619,31 @@ for(const o of M.openings){
   }
 }
 
-for(const k in SGDI) instanced(PARTS[k+'_frame'],PARTMAT,SGDI[k]);
+// Sliding doors (units 2-8, OXXO: outer panels fixed, the two centre panels slide apart behind them). The Blender meshes are split into the fixed part and
+// the left and right leaf; each door is added to DOORSET further down, so it opens as you walk up like the hinged doors.
+const SLIDERS=[], SILLT=new THREE.MeshStandardMaterial({color:'#c79c66',roughness:.85}); function splitSlider(g){ const P=g.attributes.position, I=g.index.array, n=P.count, key=new Map(), par=[], f=a=>{ while(par[a]!==a) a=par[a]=par[par[a]]; return a; }, id=[];
+  for(let i=0;i<n;i++){ const k=P.getX(i).toFixed(3)+P.getY(i).toFixed(3)+'_'+P.getZ(i).toFixed(3); if(!key.has(k)) key.set(k,i); id[i]=key.get(k); par[i]=i; }
+  for(let i=0;i<I.length;i+=3){ const a=f(id[I[i]]); par[f(id[I[i+1]])]=a; par[f(id[I[i+2]])]=a; }
+  const bb={}; for(const v of I){ const r=f(id[v]), b=bb[r]??(bb[r]=[9,-9,9,-9]); b[0]=Math.min(b[0],P.getX(v)); b[1]=Math.max(b[1],P.getX(v)); b[2]=Math.min(b[2],P.getZ(v)); b[3]=Math.max(b[3],P.getZ(v)); }
+  const out={fixed:[],L:[],R:[]}; for(let i=0;i<I.length;i+=3){ const b=bb[f(id[I[i]])], leaf=b[1]-b[0]<.95&&(b[3]<.005||b[1]-b[0]<.05); out[!leaf?'fixed':b[0]+b[1]<0?'L':'R'].push(I[i],I[i+1],I[i+2]); }
+  for(const k in out){ const q=new THREE.BufferGeometry(); for(const a in g.attributes) q.setAttribute(a,g.attributes[a]); q.setIndex(out[k]); out[k]=q; } return out; }
+const SPLIT={}; for(const k in SGDI){ SPLIT[k+'_frame']=splitSlider(PARTS[k+'_frame']); SPLIT[k+'_glass']=splitSlider(PARTS[k+'_glass']); instanced(SPLIT[k+'_frame'].fixed,PARTMAT,SGDI[k]); }
 for(const k in WINI) instanced(PARTS['win_'+k+'_frame'],PARTMAT,WINI[k]);
 const GLASSOF={}; { const scr=new THREE.MeshStandardMaterial({color:'#1e1f1d',transparent:true,opacity:.55,roughness:1});
   const clear=new THREE.MeshPhysicalMaterial({color:'#39444b',transparent:true,opacity:.07,roughness:.02,metalness:0,envMapIntensity:.8,side:THREE.DoubleSide,depthWrite:false});
   const scc=new THREE.MeshStandardMaterial({color:'#1e1f1d',transparent:true,opacity:.18,roughness:1,depthWrite:false});
   for(const n in GLS){ const g=GLASSOF[n]={dark:[],clear:[]}; for(const k in GLS[n]){ const gl=PARTS[k+'_glass'], sg=PARTS[k+'_screen'];
-      g.dark.push(instanced(gl,MAT.glass,GLS[n][k])); g.clear.push(instanced(gl,clear,GLS[n][k]));
+      if(SPLIT[k+'_glass']){ const S=SPLIT[k+'_glass'], fr=SPLIT[k+'_frame'], half=k==='sgd3600'?1.8:1.5, u=M.units.find(v=>v.n===+n);
+        g.dark.push(instanced(S.fixed,MAT.glass,GLS[n][k])); g.clear.push(instanced(S.fixed,clear,GLS[n][k]));
+        for(const mx of GLS[n][k]){ const door=new THREE.Group(); mx.decompose(door.position,door.quaternion,door.scale); root.add(door); const leaves=[];
+          for(const q of ['L','R']){ const leaf=new THREE.Group(); door.add(leaf); leaves.push(leaf); const add=(geo,m)=>{ const o=new THREE.Mesh(geo,m); o.castShadow=o.receiveShadow=true; leaf.add(o); return o; };
+            add(fr[q],PARTMAT); g.dark.push(add(S[q],MAT.glass)); g.clear.push(add(S[q],clear)); }
+          const stop=half/2-.05;   // each leaf slides until its handle meets the fixed panel's stile
+          for(const d of [-1,1]){ const o=new THREE.Mesh(new THREE.BoxGeometry(stop,2.1,.09)); o.position.set(d*(half-stop/2),1.05,.02); o.visible=false; door.add(o); }   // the fixed panes stop you
+          const c=door.position, X=c.x*1000, Y=-c.z*1000; unitFloors.push([X-half*1000,X+half*1000,Math.min(Y,Y-u.side*380),Math.max(Y,Y-u.side*380),u.ffl]);   // stand level across the sill
+          box(X-half*1000,X+half*1000,Y-u.side*315,Y-u.side*50,u.ffl-.03,u.ffl+.013,SILLT,{shadow:false,whole:true});   // sill strip between the floor and the track
+          SLIDERS.push({door,leaves,travel:stop-.045,half,open:0,centre:c.clone().setY(u.ffl+1-DATUM),n:new THREE.Vector3(0,0,1).applyQuaternion(door.quaternion)}); } }
+      else { g.dark.push(instanced(gl,MAT.glass,GLS[n][k])); g.clear.push(instanced(gl,clear,GLS[n][k])); }
       if(sg&&sg.index.count){ g.dark.push(instanced(sg,scr,GLS[n][k])); g.clear.push(instanced(sg,scc,GLS[n][k])); } }
     for(const m of g.clear){ m.visible=false; m.castShadow=false; } } }
 // ---------- furnished units: modelled, furnished and lit in Blender (Cycles), with the light baked into the textures ----------
@@ -1530,12 +1553,12 @@ function goToSpot(cx,cy){ const r=renderer.domElement.getBoundingClientRect();
   const n=h&&h.face? h.face.normal.clone().transformDirection(h.object.matrixWorld) : UP.clone(); if(h&&n.dot(ray)>0) n.negate();
   let to=null, face=null, safe=null;
   const X=h?h.point.x*1000:0, Y=h?-h.point.z*1000:0, near=h&&X>BX0-20000&&X<BX1+12000&&Y>BY0-12000&&Y<BY1+12000;
-  const door=near&&DOORSET.map(d=>[d,Math.hypot(d.centre.x-h.point.x,d.centre.z-h.point.z)]).filter(q=>q[1]<.75&&h.point.y-groundAt(h.point)<2.4&&h.point.y-groundAt(h.point)>.25&&q[0].open<.5).sort((a,b)=>a[1]-b[1])[0];   // a closed door or its frame
+  const door=near&&DOORSET.map(d=>[d,d.leaves? (Math.abs(h.point.clone().sub(d.centre).dot(d.n))<.15? Math.max(0,Math.hypot(d.centre.x-h.point.x,d.centre.z-h.point.z)-d.half) : 9) : Math.hypot(d.centre.x-h.point.x,d.centre.z-h.point.z)]).filter(q=>q[1]<.75&&h.point.y-groundAt(h.point)<2.4&&(h.point.y-groundAt(h.point)>.25||q[0].leaves)&&q[0].open<.5).sort((a,b)=>a[1]-b[1])[0];   // a closed door or its frame
   if(near&&n.y>-.5){ const g=groundAt(h.point), up=h.point.y-g;
     if(n.y>.5&&up>2.2){ to=h.point.clone().addScaledVector(ray,-Math.min(9,h.distance*.5)); face=h.point; }            // roof
-    else if(n.y>.5&&up<.3) to=h.point.clone();                                                                          // ground, path, floor
-    else { const out=COLLIDE.includes(h.object)&&Math.abs(n.y)<.5? n.clone().setY(0).normalize() : flat.clone().negate();   // something standing: back off from its face, or half way to whatever is opposite
-      const c=door&&Math.abs(n.y)<.5? door[0].centre : h.point, a=h.point.clone(); a.y=g+1.2; a.addScaledVector(out,.05); if(c!==h.point){ const side=new THREE.Vector3(-out.z,0,out.x); a.addScaledVector(side,c.clone().sub(a).dot(side)); }
+    else if(n.y>.5&&up<.3&&!(door&&door[0].leaves)) to=h.point.clone();                                                                          // ground, path, floor
+    else { const out=door&&door[0].n? door[0].n.clone().multiplyScalar(door[0].n.dot(ray)>0?-1:1) : COLLIDE.includes(h.object)&&Math.abs(n.y)<.5? n.clone().setY(0).normalize() : flat.clone().negate();   // something standing: back off from its face, or half way to whatever is opposite
+      const c=door&&(Math.abs(n.y)<.5||door[0].n)? door[0].centre : h.point, a=h.point.clone(); a.y=g+1.2; a.addScaledVector(out,.05); if(c!==h.point){ const side=new THREE.Vector3(-out.z,0,out.x); a.addScaledVector(side,c.clone().sub(a).dot(side)); }
       to=a.clone().addScaledVector(out,Math.min(c!==h.point?1.8:3,clearAhead(a,out,6)*(c!==h.point?.7:.5))); face=c;
       safe=from.clone().lerp(h.point,1-Math.min(.6,1.2/h.distance)); if(!reach(safe,to)) to=safe.clone(); } }   // stay on the side of the wall or glass you can see it from
   if(!to){ const d=high?15:clearAhead(from,flat,11)-1; if(d<.2) return; to=from.clone().addScaledVector(flat,d);
@@ -1616,13 +1639,15 @@ const RES=(()=>{ const g=new THREE.Group(), M_=c=>new THREE.MeshStandardMaterial
 // Everything taller than 0.5 m (walls, panels, blades, fences, posts) plus the roofs and door leaves is solid: each frame the
 // camera's move is traced against them and stopped 0.3 m short. Doors swing open (inwards, 95 deg) when the camera is within
 // 2.5 m and close again when it leaves.
+DOORSET.push(...SLIDERS);
 const COLLIDE=[]; { root.updateMatrixWorld(true); const bb=new THREE.Box3();
   root.traverse(o=>{ if(!o.isMesh||o.isInstancedMesh||o.isSprite) return; if(o.geometry.type==='PlaneGeometry') return;
     if(labelGroup.children.includes(o)||levelGroup.children.includes(o)) return;
     bb.setFromObject(o); if(bb.max.y-bb.min.y>0.5 || roofGroup.children.includes(o) || (o.parent&&o.parent.isGroup&&o.parent!==root)) COLLIDE.push(o); }); }
+const nearSlider=(d,p)=>{ const v=p.clone().sub(d.centre), z=v.dot(d.n), x=v.x*d.n.z-v.z*d.n.x; return Math.abs(z)<2.5&&Math.abs(x)<d.half+.4&&v.y>-1.5&&v.y<2.2; };   // within 2.5 m of the glass, either side
 const walkRay=new THREE.Raycaster(); let lastSafe=camera.position.clone();
 function walkStep(){
-  RES.step(); for(const d of DOORSET){ const near=camera.position.distanceTo(d.centre)<2.5 || RES.near(d.centre,1.8); const tgt=near?1:0; if(Math.abs(d.open-tgt)>0.001){ d.open+= (tgt-d.open)*0.12; d.pivot.rotation.y=d.sign*d.open*(d.max||95)*Math.PI/180; d.pivot.updateMatrixWorld(true); } }
+  RES.step(); for(const d of DOORSET){ const near=(d.leaves? nearSlider(d,camera.position) : camera.position.distanceTo(d.centre)<2.5) || RES.near(d.centre,1.8); const tgt=near?1:0; if(Math.abs(d.open-tgt)>0.001){ d.open+= (tgt-d.open)*0.12; if(d.leaves){ if(Math.abs(d.open-tgt)<.002) d.open=tgt; d.leaves.forEach((l,i)=>{ l.position.x=(i?1:-1)*d.open*d.travel; }); d.door.updateMatrixWorld(true); } else { d.pivot.rotation.y=d.sign*d.open*(d.max||95)*Math.PI/180; d.pivot.updateMatrixWorld(true); } } }
   if(anim||window.__teleport){ window.__teleport=false; lastSafe.copy(camera.position); return; }   // camera-button moves skip the wall check
   const mv=camera.position.clone().sub(lastSafe), L=mv.length(); if(L<1e-5) return;
   walkRay.set(lastSafe, mv.clone().normalize()); walkRay.far=L+0.3;
