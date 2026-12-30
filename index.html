@@ -1364,13 +1364,13 @@ root.add(sprite('MAIN STREET', toW(BX0-14800, CY+24000, 545.4), '#ffffff', 'rgba
 { const [pa,po]=MST.pole[0]; const X=BX0-(po-80.467)*1000, Y=BY0+pa*1000, z=mainSt(X,Y);
   const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.16,10,10),new THREE.MeshStandardMaterial({color:'#6d5b46',roughness:1})); pole.position.copy(toW(X,Y,z+5)); pole.castShadow=true; root.add(pole);
   box(X-1000,X+1000,Y-50,Y+50,z+9.2,z+9.3,MAT.grey);
-  // private property pole just inside the Main St wall in the NE corner: 100 dia galvanised steel, 5.5 m, with a service bracket,
+  // private property pole just inside the Main St wall in the NW corner, unit 9 side (moved from the NE corner, Adam 30.12.2026): 100 dia galvanised steel, 5.5 m, with a service bracket,
   // and one sagging service wire from the street pole to it
-  const PX=BX0+950, PY=BY1-700, pz=siteZ(PX,PY), galv=new THREE.MeshStandardMaterial({color:'#a9aeb0',roughness:.45,metalness:.8});
+  const PX=BX0+950, PY=BY0+700, pz=siteZ(PX,PY), galv=new THREE.MeshStandardMaterial({color:'#a9aeb0',roughness:.45,metalness:.8});
   const pp=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,5.5,14),galv); pp.position.copy(toW(PX,PY,pz+2.75)); pp.castShadow=true; root.add(pp);
   const cap=new THREE.Mesh(new THREE.SphereGeometry(0.055,12,8,0,Math.PI*2,0,Math.PI/2),galv); cap.position.copy(toW(PX,PY,pz+5.5)); root.add(cap);
   box(PX-60,PX+60,PY-20,PY+20,pz+5.25,pz+5.31,galv); box(PX-20,PX+20,PY-20,PY+20,pz+2.8,pz+3.2,new THREE.MeshStandardMaterial({color:'#d8d6cf',roughness:.6}));   // service bracket, meter/isolator box
-  const A=toW(X,Y,z+8.6), Bp=toW(PX,PY,pz+5.25), pts=[]; for(let i=0;i<=30;i++){ const t=i/30; const p=A.clone().lerp(Bp,t); p.y-=0.6*4*t*(1-t); pts.push(p); }
+  const A=toW(X,Y,z+8.6), Bp=toW(PX,PY,pz+5.25), pts=[], sag=Math.min(0.6,A.distanceTo(Bp)*0.03); for(let i=0;i<=30;i++){ const t=i/30; const p=A.clone().lerp(Bp,t); p.y-=sag*4*t*(1-t); pts.push(p); }
   const wire=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),60,0.008,6,false),new THREE.MeshStandardMaterial({color:'#1b1b1b',roughness:.6})); root.add(wire); }
 root.add(sprite('TOOWOOMBA ATHOL ROAD', toW(BX1+13000, CY+24000, 541.8), '#ffffff', 'rgba(27,32,38,.75)', 1));
 
