@@ -566,13 +566,15 @@ for(const n of [4,12,8,16]){
   const dEnd=depthAt(u.blk,31860);   // end wall is only 7500 deep on Blocks B/D (rear recess), 9900 on A/C
   box(x1,x1+40,F,F+s*dEnd,ffl-0.3,ffl+0.6,sized(MAT.stone(),dEnd,900));   // same 600 top as the driveway plinth it meets at the corner
 }
-// parapet panel on each driveway facade: A/C Surf Mist Mosaic (the 'Matrix' parapet wall), B/D Woodlands Teak (feature vertical cladding)
+// parapet panel on each driveway facade (joints set out from the panel centre and down from the top at 1190): A/C Surf Mist Mosaic (the 'Matrix' parapet wall), B/D Woodlands Teak (feature vertical cladding)
 for(const f of M.features){
   const B=M.blocks[f.blk]; const s=f.side;
   const lowFfl=Math.min(...B.units.map(n=>unitByN[n].ffl));
+  // top RL from the construction drawings (Phoenix 26041 Amdt 14, sheets 7-10): A 4400 above unit 2, B 4300 above unit 6, C 4400 above unit 10, D 4300 above unit 14; 300-370 above the roof beside it
+  const pz0=lowFfl-0.35, pz1={A:547.45,B:546.63,C:547.50,D:546.63}[f.blk];
   const mat = PANEL_MAT[f.blk]==='mosaic'? MAT.mosaic() : sized(MAT.teak(),f.X1-f.X0,f.h);
-  if(PANEL_MAT[f.blk]==='mosaic'){ const nx=(f.X1-f.X0)/1190, ny=(f.h+350)/1190; for(const t of [mat.map,mat.normalMap,mat.aoMap]) if(t){ t.repeat.set(nx,ny); t.offset.set(-(nx%1)/2, 0); } }
-  const pcs=[], pz0=lowFfl-0.35, pz1=lowFfl+f.h/1000; box(f.X0,f.X1,f.Y-s*120,f.Y+s*WT,pz0,pz1,mat,{pieces:pcs});
+  if(PANEL_MAT[f.blk]==='mosaic'){ const nx=(f.X1-f.X0)/1190, ny=(pz1-pz0)*1000/1190; for(const t of [mat.map,mat.normalMap,mat.aoMap]) if(t){ t.repeat.set(nx,ny); t.offset.set(-((nx/2)%1), -(ny%1)); } }
+  const pcs=[]; box(f.X0,f.X1,f.Y-s*120,f.Y+s*WT,pz0,pz1,mat,{pieces:pcs});
   for(const pm of pcs){ const P=pm.geometry.attributes.position, U=pm.geometry.attributes.uv; for(let i=16;i<24;i++){ const x=(P.getX(i)+pm.position.x-f.X0/1000)/((f.X1-f.X0)/1000), v=(P.getY(i)+pm.position.y+DATUM-pz0)/(pz1-pz0); U.setXY(i,i<20?x:1-x,v); }
   pm.material=[MAT.surf,MAT.surf,MAT.surf,MAT.surf, s>0?mat:MAT.surf, s>0?MAT.surf:mat]; }  // +z face (south) for A/B, -z (north) for C/D
   // window hood across the panel's two highlight windows (plan 'WINDOW HOOD' + Trim-Trim3D outline; 450 projection from the elevations)
