@@ -1128,6 +1128,20 @@ boundaryWall(BY1,+1); boundaryWall(BY0,-1);
     for(let k=0;k<2;k++) ms.push(new THREE.Matrix4().compose(toW(X0+k*L,Y,base),new THREE.Quaternion(),new THREE.Vector3(L/2400,sy,1)));
     box(X0,X1,Y-20,Y+20,base,Math.max(top,base+1.9),g?FENCE_HIT:MAT.fence); }
   if(g) instanced(g,PALINGM,ms); window.__capH=capH; }
+// stormwater pits, Waterbiz CV02 / CV06 setout table (24.12.2026): [pit, ch, off, design RL]. Line A in the driveway 600 x 600 with Class D grates,
+// lines B and C along the back yards 450 x 450 (CV05). 8C is not in the table: placed 7.70 m past 7C per the line C long section.
+// Grates sit flush with the ground in this model; the design RLs of the yard pits run up to 160 mm above or 80 mm below it.
+const PITS=[["1B",12.15,19.62,543.21],["2B",20.07,19.63,542.95],["3B",28.0,19.66,542.65],["4B",36.13,19.6,542.54],["5B",49.12,19.6,542.28],["6B",57.24,19.61,542.25],["7B",65.24,19.57,542.07],["8B",73.44,19.59,542.03],["1A",12.15,-0.06,542.9],["2A",42.54,-0.03,542.18],["3A",73.95,-0.01,542.02],["1C",11.79,-19.69,543.22],["2C",19.67,-19.58,543.0],["3C",27.62,-19.59,542.66],["4C",35.77,-19.59,542.54],["5C",48.79,-19.57,542.27],["6C",56.84,-19.61,542.24],["7C",64.83,-19.6,542.09],["8C",72.53,-19.6,542.02]];
+{ const galv=new THREE.MeshStandardMaterial({color:'#a3a9ac',roughness:.42,metalness:.75}), dark=new THREE.MeshStandardMaterial({color:'#0d0f10',roughness:1}), surr=new THREE.MeshStandardMaterial({color:'#b9b7af',roughness:.95}), U=new THREE.BoxGeometry(1,1,1), bars=[], cross=[];
+  const V3=THREE.Vector3, ax=new V3(0,0,1);
+  for(const [n,c,o] of PITS){ const X=BX0+c*1000, Y=CY+o*1000, big=n[1]==='A', h=big?0.3:0.225, t=big?0.1:0.075, r=(h+t)*1000;
+    const at=x=>Math.max(siteZ(x,Y-r),siteZ(x,Y),siteZ(x,Y+r)), z0=at(X-r), z1=at(X+r), zc=Math.max((z0+z1)/2,at(X)), q=new THREE.Quaternion().setFromAxisAngle(ax,Math.atan2(z1-z0,2*r/1000)), O=toW(X,Y,zc);   // follows the fall of the driveway / yard
+    const put=(x,y,z,sx,sy,sz)=>new THREE.Matrix4().compose(new V3(x,z,-y).applyQuaternion(q).add(O),q,new V3(sx,sz,sy));   // x along the site, y across, z up (m), centre and size
+    const part=(m,...a)=>{ const e=new THREE.Mesh(U,m); put(...a).decompose(e.position,e.quaternion,e.scale); e.receiveShadow=true; root.add(e); };
+    for(const s of [-1,1]){ part(surr,0,s*(h+t/2),-0.144,2*(h+t),t,0.3); part(surr,s*(h+t/2),0,-0.144,t,2*h,0.3); part(galv,0,s*(h-0.006),0,2*h,0.012,0.013); part(galv,s*(h-0.006),0,0,0.012,2*h,0.013); }   // concrete surround, seat angle
+    part(dark,0,0,-0.02,2*h,2*h,0.046);
+    const p=big?0.04:0.036, w=big?0.010:0.006; for(let k=-h+p;k<h-0.01;k+=p) bars.push(put(k,0,0.004,w,2*h,0.006)); for(let k=-h+0.1;k<h-0.05;k+=0.1) cross.push(put(0,k,0.0035,2*h,0.005,0.005)); }
+  const g=new THREE.BoxGeometry(1,1,1); instanced(g,galv,bars); instanced(g,galv,cross); }
 // communal open space: crushed-rock gravel over the whole area (no planted borders)
 { const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'); g.fillStyle='#8d7f69'; g.fillRect(0,0,512,512); let q=7; const rnd=()=>(q=(q*16807)%2147483647)/2147483647;
   const P=['#c9bda6','#b8a98e','#a89a82','#d6ccb8','#9c9080','#bfb29b','#ad9c80'];
