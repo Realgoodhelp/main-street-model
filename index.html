@@ -952,18 +952,19 @@ const bays=BAYS_N.map(([a,b])=>(a+b)/2-300), baysS=BAYS_S.map(([a,b])=>(a+b)/2-3
 // Landscape Plan V2.0 (Duanne Karle, LP-02): planted beds as (ch from Main St, off from the driveway CL). Strips between the bays run
 // off 3.0-7.4; the bin path strip to 8.6; the two front gardens are one continuous bed each (1.5 m Main St strip plus the forecourt).
 const MULCH='#5e4a38', TURF='#7ca04f', TUNGSTEN='#8e8d89', GRAPHITE='#616365', GRAVEL='#b5a68c', CONCR='#b9b7af', GREENS=new Set([TURF]);
-const BEDS_N=[[15.44,16.05],[17.05,17.89],[25.29,27.48],[27.48,30.46],[31.46,33.01],[38.01,38.64],[45.04,45.87],[46.87,47.37],[52.61,53.21],[54.21,55.47],[60.47,61.07],[62.07,63.33],[68.57,70.37],[71.36,73.17],[78.17,78.47]],
-  BEDS_S=[[12.80,13.65],[14.65,15.49],[25.29,27.48],[27.48,30.17],[31.17,32.44],[42.44,44.40],[45.40,47.37],[50.11,51.09],[52.09,53.07],[62.87,63.91],[64.91,65.95],[68.57,70.37],[71.36,73.17],[78.17,78.47]];
+const BEDS_N=[[15.44,16.05],[17.05,17.89],[25.29,27.48],[27.48,30.46],[31.46,33.01],[38.01,38.64],[45.04,45.87],[46.87,47.37],[52.61,53.21],[54.21,55.47],[60.47,61.07],[62.07,63.33],[68.57,70.37],[71.36,73.17]],
+  BEDS_S=[[12.80,13.65],[14.65,15.49],[25.29,27.48],[27.48,30.17],[31.17,32.44],[42.44,44.40],[45.40,47.37],[50.11,51.09],[52.09,53.07],[62.87,63.91],[64.91,65.95],[68.57,70.37],[71.36,73.17]];
 function planBed(X,Y){ const c=(X-BX0)/1000, o=(Y-CY)/1000, a=Math.abs(o); if(a<3.0) return false;
   if(c>=0.2&&c<=7.9&&a<=8.6) return true; if(c>=0.2&&c<=1.5&&a<=19.92) return true;
   if(o>0&&c>=38.01&&c<=38.64&&a<=8.6) return true;
-  return a<=7.4 && (o>0?BEDS_N:BEDS_S).some(([p,q])=>c>=p&&c<=q); }
+  return a<=7.4 && (o>0?BEDS_N:BEDS_S).some(([p,q])=>c>=p-0.09&&c<=q+0.09); }   // beds run right up to the bay lines
 function siteColor(X,Y){ const c=siteColor0(X,Y); if(X<BX0||X>BX1||Y<BY0||Y>BY1) return c;
-  if(inBed(X,Y)) return MULCH; if(c===GRAPHITE||inLens(X,Y)) return c;
+  if(inBed(X,Y)) return MULCH; if(c===GRAPHITE||c==='#f2f2ee'||inLens(X,Y)) return c;
   return planBed(X,Y)? MULCH : c; }
 const inCOS=(X,Y)=>X>880&&X<6310&&Y<CY-8500;   // communal open space between units 12 and 13: gravel throughout (Adam 30.12.2026)
 function rearColor(X,Y){ const off=(Y-CY)/1000, ao=Math.abs(off), d=(BX1-X)/1000; if(d>6.6) return null;
-  if(ao<=WIN+0.095){ if(d<=1.105) return CONCR; return ao>3.1 ? (d<=4.85? TUNGSTEN : ao>8.6? TURF : null) : null; }
+  if(ao<=WIN+0.095){ if(d<=1.105) return CONCR; { const c=(X-BX0)/1000; if((Math.abs(c-75.667)<=0.05&&ao>=3.1&&ao<=9.4)||(Math.abs(c-78.067)<=0.05&&ao>=4.0&&ao<=9.4)) return '#f2f2ee'; }   // lines of the last bay and the visitor bay (2.4 x 5.4)
+    return ao>3.1 ? (d<=4.85? TUNGSTEN : ao>8.6? TURF : null) : null; }
   if(off<0) return d<1.285? CONCR : d<5.2? MULCH : d<5.83? CONCR : TURF;
   return d<3.0 && (d<2.0||ao<WIN+1.1||ao>HALF-1.2)? CONCR : TURF; }   // slab along the walls (ST03), turf floor and batter
 function siteColor0(X,Y){
