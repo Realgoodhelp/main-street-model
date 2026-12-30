@@ -1170,6 +1170,8 @@ const BATTENS=[];
 // front wall and an end post at ch 2.58, tops surveyed RL 543.73-543.78, yard side toe about 542.83-542.90. Posts stand to the same height as the street fence posts (Street View photo, Adam 30.12.2026).
 for(const [w,p0,p1,t0,t1] of [[[0.58,2.18,-4.06,-3.86],[0.20,0.58,-4.15,-3.73],[2.17,2.58,-4.17,-3.70],543.785,543.725],[[0.59,2.19,3.77,4.01],[0.18,0.59,3.66,4.07],[2.19,2.59,3.65,4.10],543.733,543.744]]){
   const b=(q,z)=>box(BX0+q[0]*1000,BX0+q[1]*1000,CY+q[2]*1000,CY+q[3]*1000,542.8,z,MAT.conc); const pt=543.71+0.09*((CY+p0[2]*1000-BY0)/40234)+1.2; b(p0,pt); b(p1,pt);
+  { const y=CY+(w[2]+w[3])/2*1000, z0=pt-1.2; for(let z=z0+0.06; z+0.065<=z0+1.18; z+=0.093) BATTENS.push([BX0+w[0]*1000-10,BX0+w[1]*1000+10,y-8,y+8,z,z+0.065]);   // same batten screen as the street fence between the two posts (Adam 30.12.2026)
+    box(BX0+w[0]*1000,BX0+w[1]*1000,y-20,y+20,z0,z0+1.9,FENCE_HIT,{shadow:false}); }
   { const o=(p0[2]+p0[3])/2; for(const z of [pt-1.05,pt-0.55,pt-0.12]) box(BX0+580,BX0+668,CY+o*1000-60,CY+o*1000+60,z-0.03,z+0.03,MAT.grey); }   // brackets carrying the fence battens off the back of the corner post
  
   slopedWall('X',BX0+w[0]*1000,BX0+w[1]*1000,CY+w[2]*1000,CY+w[3]*1000,X=>t0+(t1-t0)*((X-BX0)/1000-w[0])/(w[1]-w[0]),542.8,MAT.conc); }
