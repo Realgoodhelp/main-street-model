@@ -1674,7 +1674,7 @@ if(GREET) greeter=(()=>{
   const tell=m=>{ if(siteHost) parent.postMessage({type:'mainst-greeter',v:1,...m},siteHost); };
   const ready=new Promise(done=>{ const end=v=>{ if(know&&(who||greeted||st==='thanks')) return; who=tidy(v); know=true; done(); if(who&&st!=='idle'){ finish(); leave(); } };   // a late answer still counts
     if(siteHost){ addEventListener('message',e=>{ if(e.source!==parent||e.origin!==siteHost||e.data?.type!=='mainst-greeter'||e.data.v!==1) return; if('visitor' in e.data) end(e.data.visitor); if(['no','hover','click'].includes(e.data.shown)) shownAs(e.data.shown); }); tell({action:'get'}); setTimeout(()=>{ if(!know) end(null); },2500); }
-    else { let v=null; try{ v=JSON.parse(localStorage.getItem(KEY)); }catch{} end(v); } });
+    else { let v=null; if(!TEST||new URLSearchParams(location.search).has('returning')) try{ v=JSON.parse(localStorage.getItem(KEY)); }catch{} end(v); } });   // the test link starts as a new visitor on every load; add &returning to see a second visit
   const keep=v=>{ who=v; if(siteHost) tell({action:v?'remember':'forget',visitor:v}); else try{ v? localStorage.setItem(KEY,JSON.stringify(v)) : localStorage.removeItem(KEY); }catch{} };
   // --- doors that lead into a unit, with the way out of each
   const AX=[[1,0],[-1,0],[0,1],[0,-1]].map(a=>new THREE.Vector3(a[0],0,a[1])), roomAt=p=>floorAt(p.x*1000,-p.z*1000)!==null;
