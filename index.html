@@ -1057,6 +1057,17 @@ boundaryWall(BY1,+1); boundaryWall(BY0,-1);
     const galv=new THREE.MeshStandardMaterial({color:'#9aa0a3',roughness:.45,metalness:.8}), dark=new THREE.MeshStandardMaterial({color:'#15171a',roughness:1});
     box(px-300,px+300,py-300,py+300,541.2,541.25,dark); for(let k=-300;k<=300;k+=60) box(px+k-5,px+k+5,py-330,py+330,541.8,541.83,galv); for(const k of [-325,0,325]) box(px-330,px+330,py+k-5,py+k+5,541.8,541.83,galv);
     const o=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.02,20),dark); o.rotation.x=Math.PI/2; o.position.copy(toW(px,py+401,540.95)); root.add(o); }
+  // pipes into the bio-retention basin (Waterbiz CV04 plan, CV06 long sections): DN300 from pit 3A through the side wall, IL 541.60 -> 541.50; DN150 from pit 8C
+  // through the concrete batter, IL 541.79 -> 541.50 at his outlet point, carried on level to the face of the batter; drawn 20 mm up so the mulch does not cover the invert
+  { const pvc=new THREE.MeshStandardMaterial({color:'#e4e5e1',roughness:.4,side:THREE.DoubleSide}), blk=new THREE.MeshStandardMaterial({color:'#08090a',roughness:1});
+    const pipe=(pts,ro,ri)=>{ const v=pts.map(([c,o,il])=>toW(BX0+c*1000,Yo(o),il+ri+0.02)); for(let i=0;i<v.length-1;i++){ const a=v[i], b=v[i+1], d=b.clone().sub(a), L=d.length(), q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize()), last=i===v.length-2;
+        const add=(g,m,p)=>{ const o=new THREE.Mesh(g,m); o.quaternion.copy(q); o.position.copy(p); o.castShadow=o.receiveShadow=true; root.add(o); return o; };
+        add(new THREE.CylinderGeometry(ro,ro,L,32,1,true),pvc,a.clone().lerp(b,.5)); if(!last) continue;
+        add(new THREE.CylinderGeometry(ri,ri,Math.min(L,.6),32,1,true),pvc,b.clone().addScaledVector(d.clone().normalize(),-Math.min(L,.6)/2));   // bore seen from the basin
+        add(new THREE.CylinderGeometry(ri,ri,.01,32),blk,b.clone().addScaledVector(d.clone().normalize(),-.13));
+        const r=new THREE.RingGeometry(ri,ro,32), m=new THREE.Mesh(r,pvc); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),d.clone().normalize()); m.position.copy(b); root.add(m); } };
+    pipe([[73.95,-0.01,541.60],[76.332,-10.52,541.50]],0.1575,0.15);
+    pipe([[72.53,-19.6,541.79],[74.25,-19.61,541.50],[75.44,-19.61,541.50]],0.08,0.0745); }
   // safety barrier: 1050 high, vertical balusters at 100 clear or less, on the walls beside the driveway, closed to units 8 and 16 with self-closing gates (landscape plan 30.12.2026)
   const bar=new THREE.MeshStandardMaterial({color:'#3f423c',roughness:.45,metalness:.5}), bal=[]; const C=WIN+0.095;
   const run=(d0,o0,d1,o1,z)=>{ const x0=Xd(d0),y0=Yo(o0),x1=Xd(d1),y1=Yo(o1), len=Math.hypot(x1-x0,y1-y0), ax=Math.abs(x1-x0)>1, X0=Math.min(x0,x1),X1=Math.max(x0,x1),Y0=Math.min(y0,y1),Y1=Math.max(y0,y1);
