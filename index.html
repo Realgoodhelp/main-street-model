@@ -108,7 +108,7 @@ button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-fg);bord
     <text id="northN" x="27" y="9" text-anchor="middle" dominant-baseline="central" font-size="10" font-family="Archivo,Arial,sans-serif" font-weight="700" fill="currentColor">N</text>
   </g>
 </svg>
-<div id="hint"><span class="hint-mouse">Drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
+<div id="hint"><span class="hint-mouse">Double-click a spot to go there · drag toward a point to move to it · two-finger swipe to turn · pinch to zoom · right-drag to pan · click a panel or label to hide it · walk up to a front door to go inside</span><span class="hint-touch">Double-tap a spot to go there · swipe to look around · spread two fingers to zoom in, pinch to zoom out · drag two fingers to slide · tap a panel or label to hide it</span></div>
 <button id="restore">Show panels</button>
 <span id="inside"><button id="insideBtn">Step inside</button><select id="insideSel" aria-label="Which unit to step inside"></select></span>
 
@@ -1516,6 +1516,45 @@ renderer.domElement.addEventListener('pointerup',e=>{
   ray.setFromCamera(ptr,camera); const hits=ray.intersectObjects([...labelGroup.children,...levelGroup.children].filter(o=>o.visible),false);
   if(hits.length){ hits[0].object.visible=false; }
 });
+// --- double-click (double-tap on a phone): go to the spot. Ground or floor = stand there at eye height, facing the same way; wall, door, fence, plant or
+//     furniture = stop just short of it, facing it; roof = hover near it; sky, horizon or land away from the site = step forward that way, short of anything solid
+const EYE=1.6, goRay=new THREE.Raycaster(), UP=new THREE.Vector3(0,1,0);
+const shown=o=>{ for(;o;o=o.parent) if(!o.visible) return false; return true; };
+const groundAt=p=>{ const X=p.x*1000, Y=-p.z*1000, f=floorAt(X,Y); return (f!==null?f:siteZ(X,Y))-DATUM; };   // scene height of the floor or ground at a point
+const clearAhead=(from,dir,far)=>{ goRay.set(from,dir); goRay.far=far; const h=goRay.intersectObjects(COLLIDE,false)[0]; return h?h.distance:far; };
+const reach=(a,b)=>{ const p=a.clone(), q=b.clone(); q.y=p.y; const d=q.clone().sub(p), L=d.length(); return L<.02||clearAhead(p,d.normalize(),L+.1)>=L+.1; };
+function goToSpot(cx,cy){ const r=renderer.domElement.getBoundingClientRect();
+  goRay.setFromCamera(new THREE.Vector2(((cx-r.left)/r.width)*2-1,-((cy-r.top)/r.height)*2+1),camera); goRay.far=Infinity;
+  const ray=goRay.ray.direction.clone(), flat=new THREE.Vector3(ray.x,0,ray.z); if(flat.length()<1e-3) flat.copy(lookDir()).setY(0); flat.normalize();
+  const h=goRay.intersectObjects(root.children,true).find(o=>!o.object.isSprite&&shown(o.object)&&!RES.g.getObjectById(o.object.id)), from=camera.position.clone(), high=from.y-groundAt(from)>5;
+  const n=h&&h.face? h.face.normal.clone().transformDirection(h.object.matrixWorld) : UP.clone(); if(h&&n.dot(ray)>0) n.negate();
+  let to=null, face=null, safe=null;
+  const X=h?h.point.x*1000:0, Y=h?-h.point.z*1000:0, near=h&&X>BX0-20000&&X<BX1+12000&&Y>BY0-12000&&Y<BY1+12000;
+  const door=near&&DOORSET.map(d=>[d,Math.hypot(d.centre.x-h.point.x,d.centre.z-h.point.z)]).filter(q=>q[1]<.75&&h.point.y-groundAt(h.point)<2.4&&h.point.y-groundAt(h.point)>.25&&q[0].open<.5).sort((a,b)=>a[1]-b[1])[0];   // a closed door or its frame
+  if(near&&n.y>-.5){ const g=groundAt(h.point), up=h.point.y-g;
+    if(n.y>.5&&up>2.2){ to=h.point.clone().addScaledVector(ray,-Math.min(9,h.distance*.5)); face=h.point; }            // roof
+    else if(n.y>.5&&up<.3) to=h.point.clone();                                                                          // ground, path, floor
+    else { const out=COLLIDE.includes(h.object)&&Math.abs(n.y)<.5? n.clone().setY(0).normalize() : flat.clone().negate();   // something standing: back off from its face, or half way to whatever is opposite
+      const c=door&&Math.abs(n.y)<.5? door[0].centre : h.point, a=h.point.clone(); a.y=g+1.2; a.addScaledVector(out,.05); if(c!==h.point){ const side=new THREE.Vector3(-out.z,0,out.x); a.addScaledVector(side,c.clone().sub(a).dot(side)); }
+      to=a.clone().addScaledVector(out,Math.min(c!==h.point?1.8:3,clearAhead(a,out,6)*(c!==h.point?.7:.5))); face=c;
+      safe=from.clone().lerp(h.point,1-Math.min(.6,1.2/h.distance)); if(!reach(safe,to)) to=safe.clone(); } }   // stay on the side of the wall or glass you can see it from
+  if(!to){ const d=high?15:clearAhead(from,flat,11)-1; if(d<.2) return; to=from.clone().addScaledVector(flat,d);
+    to.x=Math.min((BX1+12000)/1000,Math.max((BX0-20000)/1000,to.x)); to.z=Math.min(-(BY0-12000)/1000,Math.max(-(BY1+12000)/1000,to.z)); if(high) face=to.clone().addScaledVector(lookDir(),30); }
+  const roof=face&&h&&n.y>.5&&face===h.point&&!door&&h.point.y-groundAt(h.point)>2.2;
+  if(!roof&&!(high&&!near)){ to.y=groundAt(to)+EYE;
+    for(let k=0;k<2;k++) for(let i=0;i<8;i++){ const d=new THREE.Vector3(Math.cos(i*Math.PI/4),0,Math.sin(i*Math.PI/4)), c=clearAhead(to,d,.45); if(c<.45) to.addScaledVector(d,c-.45); }   // never closer than 450 to a wall
+    if(safe&&!reach(safe,to)) to.copy(safe); to.y=groundAt(to)+EYE; }
+  const dir=face? face.clone().sub(to) : lookDir().clone(); if(dir.length()<.05) dir.copy(lookDir());
+  if(!roof&&!(high&&!near)){ const yaw=new THREE.Vector3(dir.x,0,dir.z); if(yaw.length()<1e-3) yaw.copy(flat); const p=Math.min(.35,Math.max(face?-.45:-.14,Math.atan2(dir.y,yaw.length()))); dir.copy(yaw.normalize().multiplyScalar(Math.cos(p))); dir.y=Math.sin(p); }
+  dir.normalize(); userMoved(); const look=to.clone().addScaledVector(dir,30);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){ camera.position.copy(to); setLook(look); window.__teleport=true; return; }
+  anim={t:0,k:Math.max(.011,.03-from.distanceTo(to)*.0004),p0:from,t0:from.clone().add(lookDir().multiplyScalar(30)),p1:to,t1:look}; }
+{ const el=renderer.domElement; let kind='mouse', t0=0, d0=null, last=null;
+  el.addEventListener('pointerdown',e=>{ kind=e.pointerType; if(kind!=='touch') return; d0=touches.size===1?[e.clientX,e.clientY]:null; t0=performance.now(); if(touches.size>1) last=null; });
+  el.addEventListener('pointerup',e=>{ if(e.pointerType!=='touch') return; const now=performance.now();
+    if(!d0||now-t0>300||Math.hypot(e.clientX-d0[0],e.clientY-d0[1])>12){ last=null; return; }
+    if(last&&now-last.t<380&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<34){ last=null; goToSpot(e.clientX,e.clientY); } else last={t:now,x:e.clientX,y:e.clientY}; });
+  el.addEventListener('dblclick',e=>{ e.preventDefault(); if(kind!=='touch'&&e.button===0) goToSpot(e.clientX,e.clientY); }); }
 function toggle(id, fn){ const b=document.getElementById(id); b.addEventListener('click',()=>{ const on=b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed',String(on)); fn(on); }); }
 toggle('tLabels', on=>{ labelGroup.visible=on; if(on) labelGroup.children.forEach(c=>c.visible=true); });
 toggle('tLevels', on=>{ levelGroup.visible=on; if(on) levelGroup.children.forEach(c=>c.visible=true); });
@@ -1599,7 +1638,7 @@ function compassStep(){ const h=heading(); if(shownHeading!==null && Math.abs(h-
   needle.setAttribute('transform',`rotate(${(-h).toFixed(2)} 27 27)`); northN.setAttribute('transform',`rotate(${h.toFixed(2)} 27 9)`); }
 renderer.setAnimationLoop(()=>{
   compassStep(); roomStep();
-  if(anim){ anim.t=Math.min(1,anim.t+0.022); const e=anim.t<.5?2*anim.t*anim.t:1-Math.pow(-2*anim.t+2,2)/2;
+  if(anim){ anim.t=Math.min(1,anim.t+(anim.k||0.022)); const e=anim.t<.5?2*anim.t*anim.t:1-Math.pow(-2*anim.t+2,2)/2;
     camera.position.lerpVectors(anim.p0,anim.p1,e); setLook(new THREE.Vector3().lerpVectors(anim.t0,anim.t1,e)); if(anim.t>=1) anim=null; }
   walkStep();
   skyMesh.position.copy(camera.position); renderer.render(scene,camera);
