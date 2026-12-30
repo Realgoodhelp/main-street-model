@@ -1719,7 +1719,7 @@ if(GREET) greeter=(()=>{
 #greet.low{width:min(420px,calc(100% - 16px))}#greet.low.done{width:max-content}#greet.low .bx{padding:12px}#greet.low h2{font-size:16px;margin-bottom:8px}#greet.low .f{grid-template-columns:1fr 1fr;gap:8px}#greet.low .n{margin:8px 0;font-size:12px}
 #greet.tiny .bx{padding:8px 10px;border-radius:12px;line-height:1.2}#greet.tiny h2{font-size:13.5px;line-height:1.2;margin-bottom:5px}#greet.tiny.done h2{margin:0}#greet.tiny label{font-size:0}#greet.tiny input{height:32px;margin:0;padding:0 8px}#greet.tiny input::placeholder{color:#59626b;font-size:14px}#greet.tiny .n{font-size:10.5px;margin:4px 0 5px}#greet.tiny .b button{min-height:32px;font-size:14px}#greet.tiny .e{margin:3px 0 0;font-size:12px}
 #greetHi{pointer-events:none;transition:opacity .4s;width:max-content;max-width:calc(100% - 32px)}#greetHi .bx{padding:10px 18px;font:700 16px var(--display)}
-@media (max-width:700px){.meeting #restore,.meeting #greetBar{visibility:hidden}}
+.meeting #restore{visibility:hidden}@media (max-width:700px){.meeting #greetBar{visibility:hidden}}
 #greetBar{position:absolute;z-index:6;left:max(10px,env(safe-area-inset-left,0px));top:calc(12px + env(safe-area-inset-top,0px));display:flex;gap:8px;align-items:center;background:#fff3c4;color:#3b3000;border-radius:6px;padding:5px 6px 5px 10px;font:600 12px var(--body)}#greetBar button{background:#fff;color:#3b3000;border-color:#d9c36a;min-height:30px}`; document.head.append(css);
   const el=document.createElement('div'); el.id='greet'; el.className='gb'; el.hidden=true; el.setAttribute('role','dialog'); el.setAttribute('aria-labelledby','greetT'); el.tabIndex=-1;
   const TAIL='<svg aria-hidden="true" focusable="false"><path/></svg>';
@@ -1814,13 +1814,13 @@ if(GREET) greeter=(()=>{
   function guard(){ if(!g.visible||(st==='idle'&&!off)) return; const eye=camera.position;
     if(cur&&(st==='come'||st==='ask'||st==='thanks')){ const o=doors.get(cur); if(anim&&roomAt(anim.p1)) anim=null; const v=eye.clone().sub(cur.centre), out=v.dot(o), lat=Math.abs(v.dot(P.side)); if(!anim&&out<1&&lat<(cur.half||.45)+.8){ eye.addScaledVector(o,1-out); } }
     if(anim||eye.y-g.position.y>2.4) return; const dx=eye.x-g.position.x, dz=eye.z-g.position.z, l=Math.hypot(dx,dz); if(l<.5&&l>.001){ eye.x+=dx/l*(.5-l); eye.z+=dz/l*(.5-l); } }
-  let hid=false, lt=now(); if(!who) gone();
+  let hid=false, up=false, lt=now(); if(!who) gone();
   return { wants:async()=>{ await ready; return !who; },
     door:(d,near)=>{ if(!doors.has(d)) return near; if(d===cur&&st!=='idle') return true; if(openD===d&&now()<openTo) return true; return near&&(!!who||roomAt(camera.position)); },
     async bring(n){ if(st!=='idle'){ if(!site){ then=()=>stepInto(n); return; } arrived=true; finish(); leave(); } const u=unitByN[n], B=M.blocks[u.blk], want=n===1||n===9? toW(B.x0,u.front+u.side*DOORS[n],u.ffl+1) : toW(B.x0+DOORS[n],u.front,u.ffl+1); let d=null, b=9e9; for(const k of doors.keys()){ const q=flat(k.centre,want); if(q<b){ b=q; d=k; } }
       arrived=true; entering=n; await Promise.race([loadUnit(n).ready,new Promise(r=>setTimeout(r,6000))]); entering=0; if(st!=='idle') return;   // the room behind her is furnished before the door opens
       const o=doors.get(d), p=d.centre.clone().addScaledVector(o,2.7); p.y=groundAt(p)+EYE; userMoved(); camera.fov=42; camera.updateProjectionMatrix(); camera.position.copy(p); setLook(d.centre.clone().setY(p.y-.3)); window.__teleport=true; start(d); then=()=>stepInto(n); },
-    step(){ const t=now(); stroll(Math.min(.1,Math.max(0,t-lt))); lt=t; step(); guard(); camera.updateMatrixWorld(); bubble(); },
+    step(){ const t=now(); stroll(Math.min(.1,Math.max(0,t-lt))); lt=t; step(); guard(); camera.updateMatrixWorld(); bubble(); if(up===el.hidden){ up=!up; tell({action:'talking',on:up}); } },   // the website hides its own button over the picture while the bubble is up
     state:()=>({st,who,know,P,cur,resHold,off:!!off,site,arrived,view}), keep, doors, plan, room, headAt, shownAs, box:()=>box }; })();
 // ---------- compass ----------
 // Site +X (Main St -> Toowoomba Athol Rd) runs at 157.35 deg true: side boundary 157.36 from the Qld cadastre (Lot 10 RP94427),
