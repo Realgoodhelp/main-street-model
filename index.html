@@ -345,6 +345,7 @@ function boxDoorX(X0,X1,Y0,Y1,z0,z1,mat,dX,ffl){ if(dX===null||dX<X0+DOOR_HALF||
 const PLASTERD=new THREE.MeshStandardMaterial({color:'#efede6',roughness:.92,emissive:'#2c2b28'});
 const LABELS=[];   // signs float over everything, so they are hidden while you are inside a unit
 const DOORSET=[];   // {pivot, open, centre, sign}
+const GREET=new URLSearchParams(location.search).get('greet')==='test'; let greeter=null, resHold=false;   // the greeter (Grace) exists only when the page is opened with ?greet=test, see the end of the script
 const unitFloors=[];   // [x0,x1,yA,yB,ffl] interior floor areas (camera stands on the floor inside)
 function floorAt(X,Y){ for(const f of unitFloors) if(X>f[0]&&X<f[1]&&Y>f[2]&&Y<f[3]) return f[4]; return null; }
 // ---------- buildings ----------
@@ -725,7 +726,7 @@ function dropUnit(n){ const e=ROOMS[n]; if(!e) return; delete ROOMS[n]; e.gone=t
 // "Step inside": puts you just inside the chosen unit's front door once its rooms are in; from anywhere inside it takes you back out
 const insideBox=document.getElementById('inside'), insideBtn=document.getElementById('insideBtn'), insideSel=document.getElementById('insideSel'); let insideOf=0, entering=0;
 for(const n of READY) insideSel.add(new Option('Unit '+n,n));
-async function stepInto(n){ entering=n; insideBtn.disabled=insideSel.disabled=true; insideBtn.textContent='Opening the door…'; await loadUnit(n).ready; insideBtn.disabled=insideSel.disabled=false; entering=0;
+async function stepInto(n){ if(GREET){ while(!greeter) await new Promise(r=>setTimeout(r,80)); if(await greeter.wants()) return greeter.bring(n); } entering=n; insideBtn.disabled=insideSel.disabled=true; insideBtn.textContent='Opening the door…'; await loadUnit(n).ready; insideBtn.disabled=insideSel.disabled=false; entering=0;
   const u=unitByN[n], c=FURN[n], W=inUnit(u,c.mir), [x,y,a,b]=ENTER[c.k]; userMoved(); camera.fov=62; camera.updateProjectionMatrix(); camera.position.copy(W(x+c.dx,y,1.6)); setLook(W(a+c.dx,b,1.05)); window.__teleport=true; insideOf=-1; }
 function stepOut(n){ const u=unitByN[n], c=FURN[n]; if(c.nofb) return goTo('street');   // units 1 and 9 open towards Main Street; the rest onto the driveway
   const W=inUnit(u,c.mir), x=ENTER[c.k][0]+c.dx; userMoved(); camera.position.copy(W(x,-6.5,1.75)); setLook(W(x,1,1.45)); window.__teleport=true; }
@@ -1630,8 +1631,8 @@ const RES=(()=>{ const g=new THREE.Group(), M_=c=>new THREE.MeshStandardMaterial
   const segs=[]; let tot=0; for(let i=1;i<pts.length;i++){ const L=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]); segs.push([pts[i-1],pts[i],tot,L]); tot+=L; }
   const at=d=>{ for(const [a,b,t0,L] of segs) if(d<=t0+L){ const f=(d-t0)/L; return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, Math.atan2(b[0]-a[0], -(b[1]-a[1]))]; } const s=segs[segs.length-1]; return [s[1][0],s[1][1],0]; };
   const SPEED=1300, WALK=tot/SPEED, T0=performance.now()/1000-280;    // first walk starts ~20 s after the page opens
-  return { g, near:(p,r)=>g.visible && g.position.distanceTo(p)<r,
-    step(){ const t=((performance.now()/1000-T0)%300+300)%300; const inbound=Math.floor((performance.now()/1000-T0)/300)%2===0;
+  return { g, limbs:{legL,legR,armL,armR,hair:h}, walking:()=>((performance.now()/1000-T0)%300+300)%300<=WALK, near:(p,r)=>g.visible && g.position.distanceTo(p)<r,
+    step(){ if(resHold) return; const t=((performance.now()/1000-T0)%300+300)%300; const inbound=Math.floor((performance.now()/1000-T0)/300)%2===0;
       if(t>WALK){ g.visible=false; return; }
       const d = inbound? t*SPEED : tot-t*SPEED; const [X,Y,ang]=at(d); const fl=floorAt(X,Y); const z=(fl!==null?fl:siteZ(X,Y));
       g.visible=true; g.position.copy(toW(X,Y,z)); g.rotation.y=inbound?ang:ang+Math.PI;
@@ -1649,13 +1650,132 @@ const COLLIDE=[]; { root.updateMatrixWorld(true); const bb=new THREE.Box3();
 const nearSlider=(d,p)=>{ const v=p.clone().sub(d.centre), z=v.dot(d.n), x=v.x*d.n.z-v.z*d.n.x; return Math.abs(z)<2.5&&Math.abs(x)<d.half+.4&&v.y>-1.5&&v.y<2.2; };   // within 2.5 m of the glass, either side
 const walkRay=new THREE.Raycaster(); let lastSafe=camera.position.clone();
 function walkStep(){
-  RES.step(); for(const d of DOORSET){ const near=(d.leaves? nearSlider(d,camera.position) : camera.position.distanceTo(d.centre)<2.5) || RES.near(d.centre,1.8); const tgt=near?1:0; if(Math.abs(d.open-tgt)>0.001){ d.open+= (tgt-d.open)*0.12; if(d.leaves){ if(Math.abs(d.open-tgt)<.002) d.open=tgt; d.leaves.forEach((l,i)=>{ l.position.x=(i?1:-1)*d.open*d.travel; }); d.door.updateMatrixWorld(true); } else { d.pivot.rotation.y=d.sign*d.open*(d.max||95)*Math.PI/180; d.pivot.updateMatrixWorld(true); } } }
+  if(greeter) greeter.step();
+  RES.step(); for(const d of DOORSET){ const near=(d.leaves? nearSlider(d,camera.position) : camera.position.distanceTo(d.centre)<2.5) || RES.near(d.centre,1.8); const tgt=(greeter? greeter.door(d,near) : near)?1:0; if(Math.abs(d.open-tgt)>0.001){ d.open+= (tgt-d.open)*0.12; if(d.leaves){ if(Math.abs(d.open-tgt)<.002) d.open=tgt; d.leaves.forEach((l,i)=>{ l.position.x=(i?1:-1)*d.open*d.travel; }); d.door.updateMatrixWorld(true); } else { d.pivot.rotation.y=d.sign*d.open*(d.max||95)*Math.PI/180; d.pivot.updateMatrixWorld(true); } } }
   if(anim||window.__teleport){ window.__teleport=false; lastSafe.copy(camera.position); return; }   // camera-button moves skip the wall check
   const mv=camera.position.clone().sub(lastSafe), L=mv.length(); if(L<1e-5) return;
   walkRay.set(lastSafe, mv.clone().normalize()); walkRay.far=L+0.3;
   const h=walkRay.intersectObjects(COLLIDE,false)[0];
   if(h){ camera.position.copy(lastSafe).addScaledVector(mv.normalize(), Math.max(0,h.distance-0.3)); }
   lastSafe.copy(camera.position); }
+// ---------- greeter: TEST ONLY, needs ?greet=test in the address ----------
+// Grace meets a visitor the first time they are about to go into any unit and asks for a first name and phone number. The door stays shut until they
+// answer or choose "Just looking". She is the resident's figure on loan (RES), so there are never two of her. Nothing is sent anywhere in the test.
+// What is remembered (first name and that they have met, never the number) is kept by the page this model sits in, because the frame has no storage of its own.
+if(GREET) greeter=(()=>{
+  const PLACE='Westbrook Run', KEY='mainst-greeter-test', DAYS=30, HOSTS=['https://greynew.capital','https://www.greynew.capital'], g=RES.g, L=RES.limbs, now=()=>window.__greetNow? window.__greetNow() : performance.now()/1000;
+  const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // --- memory
+  let who=null, know=false, st='idle', greeted=false; const tidy=v=>v&&typeof v==='object'&&(v.how==='named'||v.how==='looking')&&typeof v.at==='number'&&!(v.how==='looking'&&Date.now()-v.at>DAYS*864e5)? {how:v.how,at:v.at,name:typeof v.name==='string'?v.name.slice(0,40):''} : null;
+  let host=null; try{ if(parent!==window){ const o=location.ancestorOrigins?.[0]||new URL(document.referrer).origin; if(HOSTS.includes(o)) host=o; } }catch{}
+  const tell=m=>{ if(host) parent.postMessage({type:'mainst-greeter',v:1,...m},host); };
+  const ready=new Promise(done=>{ const end=v=>{ if(know&&(who||greeted||st==='thanks')) return; who=tidy(v); know=true; done(); if(who&&(st==='come'||st==='ask')){ finish(); leave(); } };   // a late answer still counts
+    if(host){ addEventListener('message',e=>{ if(e.source===parent&&e.origin===host&&e.data?.type==='mainst-greeter'&&e.data.v===1&&'visitor' in e.data) end(e.data.visitor); }); tell({action:'get'}); setTimeout(()=>{ if(!know) end(null); },2500); }
+    else { let v=null; try{ v=JSON.parse(localStorage.getItem(KEY)); }catch{} end(v); } });
+  const keep=v=>{ who=v; if(host) tell({action:v?'remember':'forget',visitor:v}); else try{ v? localStorage.setItem(KEY,JSON.stringify(v)) : localStorage.removeItem(KEY); }catch{} };
+  // --- doors that lead into a unit, with the way out of each
+  const AX=[[1,0],[-1,0],[0,1],[0,-1]].map(a=>new THREE.Vector3(a[0],0,a[1])), roomAt=p=>floorAt(p.x*1000,-p.z*1000)!==null;
+  const doors=new Map(); for(const d of DOORSET){ const at=(a,k,l)=>roomAt(new THREE.Vector3(d.centre.x+a.x*k-a.z*l,0,d.centre.z+a.z*k+a.x*l)), ins=AX.filter(a=>[-.3,.3].every(l=>at(a,.75,l)&&!at(a,-.75,l))); if(ins.length){ const q=d.centre.clone().addScaledVector(ins[0],.75); if(Math.abs(d.centre.y+DATUM-1-floorAt(q.x*1000,-q.z*1000))<.02) doors.set(d,ins[0].clone().negate()); } }   // the gates beside units 8 and 16 are left out
+  const flat=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), seen=(p,d,o)=>{ const a=d.centre.clone().addScaledVector(o,.35); a.y=p.y; return reach(p,a); };
+  // --- figure
+  const face=new THREE.Group(), arm=new THREE.Group(), fore=new THREE.Group(); { const ink=new THREE.MeshStandardMaterial({color:'#2b1d18',roughness:.6}), lip=new THREE.MeshStandardMaterial({color:'#a8483f',roughness:.6}), white=new THREE.MeshStandardMaterial({color:'#f6f2ec',roughness:.5}), skin=new THREE.MeshStandardMaterial({color:'#d9a98a',roughness:.7});
+    const add=(geo,m,x,y,z,sx=1,sy=1,sz=1)=>{ const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.scale.set(sx,sy,sz); face.add(o); return o; }, ball=new THREE.SphereGeometry(1,14,10);
+    for(const x of [-.036,.036]){ add(ball,white,x,1.607,.0925,.0125,.0085,.007); add(ball,ink,x,1.607,.0975,.0065,.0075,.004); const b=add(new THREE.BoxGeometry(.026,.0045,.006),ink,x,1.629,.0965); b.rotation.z=x>0?-.12:.12; }
+    add(ball,skin,0,1.583,.104,.009,.013,.01); const m=add(new THREE.TorusGeometry(.024,.0042,8,18,Math.PI),lip,0,1.561,.0945); m.rotation.z=Math.PI; m.rotation.x=.18; const blue=new THREE.MeshStandardMaterial({color:'#2f5d8a',roughness:.7}); for(const x of [-1,1]){ add(ball,blue,x*.128,1.418,0,.05,.05,.05); add(new THREE.CylinderGeometry(.036,.042,.13,14),blue,x*.158,1.365,0); }   // eyes, smile and short sleeves: only while she is greeting
+    const limb=(par,a,b,r0,r1)=>{ const A=new THREE.Vector3(...a), B=new THREE.Vector3(...b), v=B.clone().sub(A), o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,v.length(),12),skin); o.position.copy(A).lerp(B,.5); o.quaternion.setFromUnitVectors(UP,v.normalize()); o.castShadow=true; par.add(o); };   // a bent arm for the wave
+    limb(arm,[-.158,1.34,0],[-.225,1.17,.05],.034,.03); fore.position.set(-.225,1.17,.05); limb(fore,[0,0,0],[-.03,.23,.05],.03,.024); for(const [m,q] of [[ball,[0,0,0,.031,.031,.031]],[ball,[-.034,.27,.057,.032,.045,.016]]]){ const o=new THREE.Mesh(m,skin); o.position.set(q[0],q[1],q[2]); o.scale.set(q[3],q[4],q[5]); fore.add(o); } arm.add(fore); arm.visible=false; g.add(arm);
+    face.visible=false; g.add(face); }
+  const dress=on=>{ face.visible=on; L.hair.rotation.x=on?-.62:-.25; L.hair.position.y=on?1.622:1.615; L.armL.position.x=on?-.158:-.17; L.armR.position.x=on?.158:.17; };
+  const pose=(ph,wave)=>{ const sw=ph===null?0:Math.sin(ph)*.45; L.legL.rotation.x=sw; L.legR.rotation.x=-sw; L.armL.rotation.x=-sw*.7; L.armR.rotation.x=sw*.5; L.armL.visible=!wave; arm.visible=!!wave; if(wave) fore.rotation.z=.1+Math.sin(now()*9)*.3; };
+  const top=p=>{ goRay.set(new THREE.Vector3(p.x,groundAt(p)+1.1,p.z),new THREE.Vector3(0,-1,0)); goRay.far=1.6; goRay.camera=camera; const h=goRay.intersectObjects(root.children,true).find(o=>!o.object.isSprite&&shown(o.object)&&!g.getObjectById(o.object.id)&&!o.object.isInstancedMesh); return h&&Math.abs(h.point.y-groundAt(p))<.25? h.point.y : groundAt(p); };
+  const room=(p,r)=>{ let m=r; const q=p.clone(); for(const y of [.6,1.45]){ q.y=groundAt(p)+y; for(let i=0;i<12;i++) m=Math.min(m,clearAhead(q,new THREE.Vector3(Math.cos(i*Math.PI/6),0,Math.sin(i*Math.PI/6)),r)); } return m; };
+  const plantsBy=(a,b)=>{ const dx=b.x-a.x, dz=b.z-a.z, l=dx*dx+dz*dz||1; let n=0; for(const [,X,Y] of PLANTS){ const px=X/1000-a.x, pz=-Y/1000-a.z, t=Math.min(1,Math.max(0,(px*dx+pz*dz)/l)); if(Math.hypot(px-t*dx,pz-t*dz)<.45) n++; } return n; };
+  // where she stands (beside the door, clear of the way in) and where she walks in from
+  function plan(d,o,eye){ const side=new THREE.Vector3(-o.z,0,o.x), best=[], w=d.half||.45;
+    for(const s of [1,-1]) for(const lat of [...(d.leaves?[-.1,.15,.4]:[]),.75,.95,1.2,1.5,1.9]) for(const out of [.75,1.05,1.4,1.8]){ const p=d.centre.clone().addScaledVector(o,out).addScaledVector(side,s*(lat+w-.45)); if(roomAt(p)) continue; p.y=groundAt(p); if(Math.abs(p.y+1-d.centre.y)>.5) continue;
+      const c=room(p,.6), e=p.clone(); e.y+=1.45; if(c<.36||flat(p,eye)<.9||!reach(e,eye.clone().setY(e.y))) continue;
+      best.push({p,s,score:c*1.5-Math.abs(lat-1.05)-Math.abs(out-1.1)*.7-plantsBy(p,p)*1.5}); }
+    best.sort((a,b)=>b.score-a.score); const at=best[0]?.p; if(!at) return null;
+    let from=null, fs=-1e9; if(g.visible&&!roomAt(g.position)&&flat(g.position,at)<14&&reach(at.clone().setY(at.y+1),g.position)) from=g.position.clone();   // already out walking: she comes over from where she is
+    if(!from) for(let i=0;i<24;i++) for(const r of [5,4,3,2]){ const v=new THREE.Vector3(Math.cos(i*Math.PI/12),0,Math.sin(i*Math.PI/12)), q=at.clone().addScaledVector(v,r); if(roomAt(q)) continue; q.y=groundAt(q); if(Math.abs(q.y-at.y)>.45) continue;
+        const a=at.clone(); a.y+=.9; if(clearAhead(a,v,r+.4)<r+.4||room(q,.4)<.38) continue; const ex=eye.x-at.x, ez=eye.z-at.z, t=Math.min(1,Math.max(0,(ex*v.x+ez*v.z)/r)), miss=Math.hypot(ex-v.x*r*t,ez-v.z*r*t); if(miss<.9) continue;   // not through the visitor
+        const sc=r*.6-plantsBy(at,q)*1.2-Math.max(0,q.clone().sub(d.centre).dot(o)-1.2)*.8; if(sc>fs){ fs=sc; from=q; } }
+    return {at,from:from||at.clone(),o,side,s:best[0].s}; }
+  // --- panel
+  const css=document.createElement('style'); css.textContent=`
+#greet{position:absolute;z-index:8;top:50%;transform:translateY(-50%);width:min(330px,calc(100% - 32px));max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;background:#fff;color:#1b2026;border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:0 6px 28px rgba(0,0,0,.28);font:15px/1.4 var(--body);cursor:default;outline:0}
+#greet[hidden]{display:none}#greet.l{left:max(24px,7%)}#greet.r{right:max(24px,7%)}
+#greet h2{font:700 17px/1.3 var(--display);margin:0 0 12px;text-wrap:pretty}
+#greet .f{display:grid;grid-template-columns:1fr;gap:10px}
+#greet label{display:block;font-weight:600;font-size:13px}
+#greet input{display:block;width:100%;box-sizing:border-box;margin-top:3px;font:16px/1.2 var(--body);color:#1b2026;background:#fff;border:1px solid #8b939b;border-radius:6px;padding:0 10px;height:42px}
+#greet input:focus-visible{outline:2px solid #1b2026;outline-offset:1px}#greet input[aria-invalid=true]{border-color:#b3261e}
+#greet .e{color:#b3261e;font-size:13px;margin:6px 0 0}#greet .e:empty{display:none}
+#greet .n{font-size:12.5px;color:#4a525a;margin:10px 0 12px}#greet .n a{color:inherit}
+#greet .b{display:flex;gap:8px}#greet .b button{min-height:44px;border-radius:6px;font:600 15px var(--body);padding:0 14px}
+#greet .go{flex:1;background:#1b2026;color:#fff;border-color:#1b2026}#greet .skip{background:#fff;color:#1b2026;border-color:#c3c8cd}
+#greet.done h2{margin:0}#greet .t{font-size:12.5px;color:#4a525a;margin:6px 0 0}#greet .t:empty{display:none}
+#greetHi{position:absolute;z-index:8;top:calc(56px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);background:#fff;color:#1b2026;border-radius:999px;padding:10px 18px;font:700 16px var(--display);box-shadow:0 4px 18px rgba(0,0,0,.25);pointer-events:none;transition:opacity .4s}
+#greetHi[hidden]{display:none}
+#greetBar{position:absolute;z-index:6;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;background:#fff3c4;color:#3b3000;border-radius:6px;padding:5px 6px 5px 10px;font:600 12px var(--body)}#greetBar button{background:#fff;color:#3b3000;border-color:#d9c36a;min-height:30px}
+@media (max-width:700px){ #greet,#greet.l,#greet.r{top:calc(8px + env(safe-area-inset-top,0px));left:50%;right:auto;transform:translateX(-50%);width:min(420px,calc(100% - 16px));max-height:calc(100% - 16px);padding:12px} #greet h2{font-size:16px;margin-bottom:8px} #greet .f{grid-template-columns:1fr 1fr;gap:8px} #greet .n{margin:8px 0;font-size:12px} #greetBar{bottom:auto;top:calc(12px + env(safe-area-inset-top,0px))} #greetHi{top:calc(60px + env(safe-area-inset-top,0px))} }
+@media (max-width:700px) and (max-height:330px){ #greet{padding:8px 10px;line-height:1.25} #greet h2{font-size:14px;margin-bottom:5px} #greet input{height:36px} #greet .b button{min-height:36px} #greet .n{font-size:11px;margin:5px 0} }`; document.head.append(css);
+  const el=document.createElement('div'); el.id='greet'; el.hidden=true; el.setAttribute('role','dialog'); el.setAttribute('aria-labelledby','greetT'); el.tabIndex=-1;
+  el.innerHTML=`<form novalidate><h2 id="greetT" aria-live="polite"></h2><div class="q"><div class="f"><label>First name<input id="greetName" name="given-name" autocomplete="given-name" autocapitalize="words" maxlength="40" aria-describedby="greetE"></label><label>Mobile<input id="greetTel" name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" aria-describedby="greetE"></label></div><p class="e" id="greetE" role="alert"></p><p class="n">Grey New Capital will use these to send you updates on this development. Opt out any time. <a href="https://greynew.capital/privacy-policy" target="_blank" rel="noopener">Privacy</a></p><div class="b"><button class="go" type="button">Come on in</button><button class="skip" type="button">Just looking</button></div></div><p class="t"></p></form>`;
+  const hi=document.createElement('div'); hi.id='greetHi'; hi.hidden=true; hi.setAttribute('role','status');
+  const bar=document.createElement('div'); bar.id='greetBar'; bar.innerHTML='Greeter test<button type="button">Start again</button>';
+  document.body.append(el,hi,bar);
+  const $=q=>el.querySelector(q), title=$('h2'), q=$('.q'), err=$('.e'), note=$('.t'), nm=$('#greetName'), tel=$('#greetTel');
+  const phone=v=>{ const d=v.replace(/[\s().-]/g,'').replace(/^(\+?61|0061)0?/,'0'); return /^0[23478]\d{8}$/.test(d)? d : null; };
+  const bad=(i,t)=>{ err.textContent=t; i.setAttribute('aria-invalid','true'); i.focus(); };
+  for(const i of [nm,tel]) i.addEventListener('input',()=>{ i.removeAttribute('aria-invalid'); err.textContent=''; });
+  $('form').addEventListener('submit',e=>e.preventDefault()); for(const i of [nm,tel]) i.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); send(); } });   // the website's frame blocks real form submits, so Enter and the button call this directly
+  const send=()=>{ if(st!=='ask') return; const n=nm.value.trim().replace(/\s+/g,' ');
+    if(!/\p{L}/u.test(n)) return bad(nm,'Could you pop your first name in?'); if(!tel.value.trim()) return bad(tel,'And your phone number, please.'); if(!phone(tel.value)) return bad(tel,'That number doesn\u2019t look quite right. Try it like 0400 123 456.');
+    tel.value=''; answer({how:'named',name:n,at:Date.now()},`Thanks ${n}, come on in.`,'Test: nothing was sent.'); };
+  $('.go').addEventListener('click',send);
+  const skip=()=>{ if(st==='ask') answer({how:'looking',at:Date.now()},'No worries, have a look around.',''); };
+  $('.skip').addEventListener('click',skip);
+  el.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); skip(); return; } if(e.key!=='Tab'||st!=='ask') return; const f=[...el.querySelectorAll('input,a,button')], i=f.indexOf(document.activeElement); if(e.shiftKey? i<=0 : i===f.length-1){ e.preventDefault(); f[e.shiftKey?f.length-1:0].focus(); } });
+  bar.querySelector('button').addEventListener('click',()=>{ keep(null); finish(); greeted=false; off=null; resHold=true; gone(); nm.value=tel.value=''; goTo('street'); });
+  // --- what is happening
+  let cur=null, P=null, t0=0, then=null, last=0, openD=null, openTo=0, walkT=0, back=false;
+  const gone=()=>{ g.visible=false; dress(false); g.position.y=-200; pose(null); back=true; };   // off stage; the resident's own walk picks up again from its next start
+  const put=(p,to,ph,wave)=>{ g.visible=true; dress(true); g.position.copy(p); if(to) g.rotation.y=Math.atan2(to.x-p.x,to.z-p.z); pose(ph,wave); };
+  function start(d){ const eye=camera.position.clone(), o=doors.get(d); off=null; P=plan(d,o,eye); cur=d; resHold=true; back=false; st='come'; t0=now(); last=t0; walkT=0; if(!P){ gone(); return show(); }
+    const y=top(P.at); P.at.y=y; P.from.y=top(P.from); P.len=flat(P.from,P.at); if(calm||P.len<.3){ put(P.at,camera.position,null); P.len=0; }
+    // step the view round so the door and Grace are both in it
+    const a=d.centre.clone().addScaledVector(o,.4); a.y=groundAt(a)+EYE; let to=null; for(const r of [4,3.4,3,2.6,2.2]){ const c=d.centre.clone().addScaledVector(o,r).addScaledVector(P.side,-P.s*.25); if(roomAt(c)) continue; c.y=groundAt(c)+EYE; if(reach(a,c)&&room(c,.35)>=.34&&flat(c,P.at)>1.1){ to=c; break; } } to??=eye.clone();
+    const tall=innerWidth<=700, look=P.at.clone().lerp(new THREE.Vector3(d.centre.x,P.at.y,d.centre.z),tall?.12:.4); look.y=P.at.y+(tall? (innerHeight>innerWidth?1.75:1.55) : 1.12);
+    const dir=look.sub(to).normalize(), aim=to.clone().addScaledVector(dir,30); if(calm){ camera.position.copy(to); setLook(aim); window.__teleport=true; } else anim={t:0,k:.02,p0:eye,t0:eye.clone().addScaledVector(lookDir(),30),p1:to,t1:aim};
+    const right=new THREE.Vector3().crossVectors(dir,UP); P.left=right.dot(P.at.clone().sub(to))<right.dot(d.centre.clone().sub(to)); }
+  function show(){ st='ask'; el.className=P&&P.left?'r':'l'; title.textContent=`Welcome to ${PLACE}! I\u2019m Grace. Could I please get your name and phone number?`; q.hidden=false; note.textContent=''; err.textContent=''; el.hidden=false; for(const i of [nm,tel]) i.removeAttribute('aria-invalid');
+    matchMedia('(pointer:coarse)').matches? el.focus({preventScroll:true}) : nm.focus({preventScroll:true}); }
+  function answer(v,words,small){ keep(v); greeted=true; document.activeElement?.blur?.(); q.hidden=true; el.classList.add('done'); title.textContent=words; note.textContent=small; st='thanks'; t0=now(); openD=cur; openTo=t0+14; }
+  function finish(){ el.hidden=true; el.classList.remove('done'); st='idle'; cur=null; then=null; openD=null; }
+  let hid=false;
+  function step(){ if((st!=='idle')!==hid){ hid=!hid; for(const o of LABELS) o.material.opacity=hid?0:1; }
+    const t=now(), dt=Math.min(.1,Math.max(0,t-last)); last=t;
+    if(resHold&&back&&!RES.walking()&&st==='idle'){ back=false; resHold=false; }
+    const eye=camera.position;
+    if(st==='idle'){ if(!know||anim||roomAt(eye)||eye.y-groundAt(eye)>3.2) return; if(who&&greeted) return;
+      let best=null, bd=3; for(const [d,o] of doors){ const k=flat(eye,d.centre); if(k<bd&&eye.clone().sub(d.centre).dot(o)>.1&&seen(eye,d,o)){ bd=k; best=d; } } if(!best) return;
+      if(who){ greeted=true; if(who.name){ hi.textContent=`Welcome back, ${who.name}!`; hi.style.opacity=1; hi.hidden=false; setTimeout(()=>{ hi.style.opacity=0; setTimeout(()=>hi.hidden=true,450); },3200); } return; }
+      return start(best); }
+    if(st==='come'){ if(P&&P.len){ walkT=Math.min(P.len,walkT+dt*1.55); const p=P.from.clone().lerp(P.at,walkT/P.len); p.y=groundAt(p)+(P.at.y-groundAt(P.at)); put(p,walkT<P.len?P.at:eye,walkT<P.len?walkT*Math.PI/.7:null); }
+      if((!anim&&walkT>=P.len-.01)||t-t0>12){ put(P.at,eye,null); t0=t; show(); } return; }
+    if(st==='ask'){ if(P) put(P.at,eye,null,!calm&&t-t0<1.7); if(flat(eye,cur.centre)>8||eye.y-groundAt(eye)>6){ finish(); leave(); } return; }
+    if(st==='thanks'){ if(P) put(P.at,eye,null); if(t-t0>(note.textContent?2.6:1.5)){ const f=then; el.hidden=true; el.classList.remove('done'); st='idle'; then=null; leave(); if(f) f(); } } }
+  // she walks back the way she came (runs beside the main state, so the visitor can carry on)
+  let off=null; function leave(){ if(!P||calm||!P.len){ gone(); return; } off={at:P.at.clone(),from:P.from.clone(),len:P.len,w:0}; }
+  function stroll(dt){ if(!off) return; off.w+=dt*1.35; if(off.w>=off.len){ off=null; gone(); return; } const p=off.at.clone().lerp(off.from,off.w/off.len); p.y=groundAt(p)+.03; put(p,off.from,off.w*Math.PI/.7); }
+  let lt=now();
+  return { wants:async()=>{ await ready; return !who; },
+    door:(d,near)=>{ if(!doors.has(d)) return near; if(openD===d&&now()<openTo) return true; return near&&(!!who||roomAt(camera.position)); },
+    bring(n){ if(st!=='idle'){ then=()=>stepInto(n); return; } const u=unitByN[n], B=M.blocks[u.blk], want=n===1||n===9? toW(B.x0,u.front+u.side*DOORS[n],u.ffl+1) : toW(B.x0+DOORS[n],u.front,u.ffl+1); let d=null, b=9e9; for(const k of doors.keys()){ const q=flat(k.centre,want); if(q<b){ b=q; d=k; } }
+      const o=doors.get(d), p=d.centre.clone().addScaledVector(o,2.6); p.y=groundAt(p)+EYE; userMoved(); camera.position.copy(p); setLook(d.centre.clone().setY(p.y-.3)); window.__teleport=true; start(d); then=()=>stepInto(n); },
+    step(){ const t=now(); stroll(Math.min(.1,Math.max(0,t-lt))); lt=t; step(); },
+    state:()=>({st,who,know,P,cur,resHold,off:!!off}), keep, doors, plan, room }; })();
 // ---------- compass ----------
 // Site +X (Main St -> Toowoomba Athol Rd) runs at 157.35 deg true: side boundary 157.36 from the Qld cadastre (Lot 10 RP94427),
 // survey 1062 bearing 156d47'20" plus ~0.55 deg grid convergence. Site +Y (north-east side boundary) is 90 deg less.
